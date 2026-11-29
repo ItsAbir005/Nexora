@@ -156,6 +156,8 @@ model Project {
   manager     Employee @relation("ProjectManagerEmployee", fields: [managerId], references: [id])
   rooms       Room[]
   tasks       Task[]
+
+  @@index([delayHandledAt, deadline])
 }
 
 
@@ -207,6 +209,8 @@ model Leave {
 
   manager       Employee?   @relation("LeaveManager", fields: [managerId], references: [id])
   hr            Employee?   @relation("LeaveHR", fields: [hrId], references: [id])
+
+  @@index([escalatedAt, status])
 }
 
 
@@ -236,6 +240,8 @@ model Task {
   creator       Employee  @relation("TaskCreator", fields: [creatorId], references: [id])
   project       Project?  @relation(fields: [projectId], references: [id])
   comments      TaskComment[]
+
+  @@index([notifiedAt, dueDate])
 }
 
 // ========================
