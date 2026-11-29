@@ -18,6 +18,7 @@ import { initWorkflowEngine } from './workflows/engine.js';
 import { SocketAuth } from './middlewares/SocketAuth.js';
 import errorMiddleware from './middlewares/errorMiddleware.js';
 import config from './config/config.js';
+import prisma from './utils/client.js';
 import { Request, Response, NextFunction } from 'express';
 import { Socket } from 'socket.io';
 
@@ -124,11 +125,59 @@ io.on('connection', (socket: Socket) => {
     console.log('🟡 Socket connected without valid user:', socket.id);
   }
 
-  // Room management for collaborative discussions (e.g., specific tasks)
-  socket.on('join-room', (roomName: string) => {
-    socket.join(roomName);
-    if (config.env === 'development') {
-      console.log(`🔷 Socket ${socket.id} joined room: ${roomName}`);
+  // Clients must provide a Room.id. Never trust a client-supplied room name.
+  socket.on('join-room', async (roomId: unknown, acknowledge?: (result: { ok: boolean; message?: string }) => void) => {
+    const reply = (result: { ok: boolean; message?: string }) => {
+      if (typeof acknowledge === 'function') acknowledge(result);
+    };
+    const user = (socket as any).user as { tenantId?: string; employeeId?: string; role?: string } | undefined;
+
+    if (typeof roomId !== 'string' || roomId.length === 0 || roomId.length > 128 || !user?.tenantId) {
+      reply({ ok: false, message: 'Invalid room request' });
+      return;
+    }
+
+    try {
+      const employeeAccess = user.employeeId
+        ? {
+            OR: [
+              { managerId: user.employeeId },
+              { members: { some: { id: user.employeeId } } },
+            ],
+          }
+        : user.role === 'ADMIN'
+          ? {}
+          : null;
+
+      if (employeeAccess === null) {
+        reply({ ok: false, message: 'Forbidden' });
+        return;
+      }
+
+      const room = await prisma.room.findFirst({
+        where: {
+          id: roomId,
+          project: {
+            tenantId: user.tenantId,
+            ...employeeAccess,
+          },
+        },
+        select: { id: true },
+      });
+
+      if (!room) {
+        reply({ ok: false, message: 'Room not found or access denied' });
+        return;
+      }
+
+      await socket.join(room.id);
+      reply({ ok: true });
+      if (config.env === 'development') {
+        console.log(`🔷 Socket ${socket.id} joined authorized room: ${room.id}`);
+      }
+    } catch (error) {
+      console.error('Socket room authorization failed:', error);
+      reply({ ok: false, message: 'Unable to join room' });
     }
   });
 
