@@ -1,7 +1,6 @@
 import { Request, Response, NextFunction } from "express";
 import jwt from "jsonwebtoken";
 import config from "../config/config.js";
-import prisma from "../utils/client.js";
 
 interface DecodedToken extends jwt.JwtPayload {
   tenantId?: string;
@@ -32,6 +31,7 @@ export const AuthenticateMiddleware = async (req: Request, res: Response, next: 
       return res.status(401).json({ message: "Unauthorized" });
     }
 
+    const { default: prisma } = await import("../utils/client.js");
     if (decoded.employeeId) {
       const employee = await prisma.employee.findFirst({
         where: { id: decoded.employeeId, tenantId: decoded.tenantId },
