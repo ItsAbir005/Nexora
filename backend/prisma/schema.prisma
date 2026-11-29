@@ -139,6 +139,7 @@ model Project {
   description String?
   status      Status @default(ONGOING)
   deadline    DateTime?
+  delayHandledAt DateTime?
 
   // Manager CAN now manage multiple projects → REMOVED @unique
   managerId   String
@@ -199,6 +200,7 @@ model Leave {
   hrStatus      LeaveStatus  @default(PENDING)
   status        LeaveStatus  @default(PENDING)
   attachment    String?
+  escalatedAt   DateTime?
 
   tenant        Tenant    @relation(fields: [tenantId], references: [id])
   employee      Employee  @relation(fields: [employeeId], references: [id])
@@ -220,6 +222,7 @@ model Task {
   priority      TaskPriority @default(MEDIUM)
   status        TaskStatus   @default(TODO)
   dueDate       DateTime?
+  notifiedAt    DateTime?
 
   assigneeId    String
   creatorId     String
