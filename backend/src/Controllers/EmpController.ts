@@ -94,6 +94,9 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
     });
 
     const resolvedManagerId = departmentManager?.id || project?.managerId || null;
+    if (!resolvedManagerId) {
+        return res.status(409).json({ message: "No active manager is assigned to review your leave request" });
+    }
 
     const newLeave = await prisma.leave.create({
         data: {
