@@ -9,7 +9,8 @@
     "prestart": "prisma generate",
     "start": "tsx src/index.ts",
     "prebuild": "prisma generate",
-    "build": "tsc"
+    "build": "tsc",
+    "test": "tsx --test tests/authorization.test.ts"
   },
   "keywords": [],
   "author": "",
