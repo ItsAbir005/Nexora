@@ -1,0 +1,10 @@
+{
+  "description": "Provides deployment and preview setup verification for newly imported projects, helping teams confirm readiness before publishing.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
