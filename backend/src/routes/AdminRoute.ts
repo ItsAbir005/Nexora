@@ -9,14 +9,14 @@ import { getTaskComments, addComment, deleteComment } from '../Controllers/Comme
 
 const router = express.Router();
 
-router.post('/addDepartment',AuthenticateMiddleware, addDepartment);
-router.get('/getDepartment',AuthenticateMiddleware,getDepartment);
-router.get('/getEmployee',AuthenticateMiddleware,getEmployee);
+router.post('/addDepartment', AuthenticateMiddleware, authorize('ADMIN'), addDepartment);
+router.get('/getDepartment', AuthenticateMiddleware, authorize('ADMIN'), getDepartment);
+router.get('/getEmployee', AuthenticateMiddleware, authorize('ADMIN'), getEmployee);
 router.put('/updateEmployee/:employeeId', AuthenticateMiddleware, authorize('ADMIN'), updateEmployee);
-router.post('/addProject',AuthenticateMiddleware, addProject);
+router.post('/addProject', AuthenticateMiddleware, authorize('ADMIN'), addProject);
 router.get('/getProject',AuthenticateMiddleware,getProject);
-router.get('/dashboard-stats', AuthenticateMiddleware, getDashboardStats);
-router.delete('/deleteProject/:projectId',AuthenticateMiddleware,deleteProject);
+router.get('/dashboard-stats', AuthenticateMiddleware, authorize('ADMIN'), getDashboardStats);
+router.delete('/deleteProject/:projectId', AuthenticateMiddleware, authorize('ADMIN'), deleteProject);
 
 router.get('/getEmpProject',AuthenticateMiddleware,getEmpProjects);
 router.post('/applyLeave',AuthenticateMiddleware, applyLeave);
