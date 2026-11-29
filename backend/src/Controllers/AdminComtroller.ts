@@ -116,6 +116,28 @@ export const addProject = asyncHandler(async (req, res, next) => {
   if (!tenantId) {
     return next(new ApiError(400, "Tenant ID missing in request"));
   }
+  if (typeof managerId !== 'string' || managerId.length === 0) {
+    return res.status(400).json({ message: "A manager ID is required" });
+  }
+
+  const manager = await prisma.employee.findFirst({
+    where: { id: managerId, tenantId, role: 'MANAGER', status: 'ACTIVE' },
+    select: { id: true },
+  });
+  if (!manager) {
+    return res.status(400).json({ message: "A valid manager from your company is required" });
+  }
+
+  const normalizedMemberIds = Array.isArray(memberIds) ? [...new Set(memberIds)] : [];
+  if (normalizedMemberIds.length > 0) {
+    const members = await prisma.employee.findMany({
+      where: { id: { in: normalizedMemberIds }, tenantId, status: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (members.length !== normalizedMemberIds.length) {
+      return res.status(400).json({ message: "All project members must be active employees in your company" });
+    }
+  }
 
  const project = await prisma.project.create({
   data: {
@@ -124,9 +146,9 @@ export const addProject = asyncHandler(async (req, res, next) => {
     status,
     deadline: deadline ? new Date(deadline) : null,
     tenant: { connect: { id: tenantId } },
-    manager: { connect: { id: managerId } },
+    manager: { connect: { id: manager.id } },
     members: {
-      connect: (memberIds as string[] | undefined)?.map((id: string) => ({ id })) || [],
+      connect: normalizedMemberIds.map((id: string) => ({ id })),
     },
   },
   include: {
@@ -171,14 +193,22 @@ export const getProject = asyncHandler(async (req, res, next) => {
 
 export const deleteProject = asyncHandler(async (req, res, next) => {
   const projectId = req.params.projectId as string;
-  await prisma.project.delete({
-    where: { id: projectId }
-  })
+  const tenantId = req.tenantId;
+  if (!tenantId) {
+    return res.status(401).json({ message: "Unauthorized: tenant ID missing" });
+  }
+
+  const result = await prisma.project.deleteMany({
+    where: { id: projectId, tenantId },
+  });
+  if (result.count === 0) {
+    return res.status(404).json({ message: "Project not found" });
+  }
+
   res.status(200).json({
     success: true,
     message: "Project deleted successfully"
-  })
-  
+  });
 })
 
 

@@ -139,6 +139,7 @@ model Project {
   description String?
   status      Status @default(ONGOING)
   deadline    DateTime?
+  delayHandledAt DateTime?
 
   // Manager CAN now manage multiple projects → REMOVED @unique
   managerId   String
@@ -155,6 +156,8 @@ model Project {
   manager     Employee @relation("ProjectManagerEmployee", fields: [managerId], references: [id])
   rooms       Room[]
   tasks       Task[]
+
+  @@index([delayHandledAt, deadline])
 }
 
 
@@ -199,12 +202,15 @@ model Leave {
   hrStatus      LeaveStatus  @default(PENDING)
   status        LeaveStatus  @default(PENDING)
   attachment    String?
+  escalatedAt   DateTime?
 
   tenant        Tenant    @relation(fields: [tenantId], references: [id])
   employee      Employee  @relation(fields: [employeeId], references: [id])
 
   manager       Employee?   @relation("LeaveManager", fields: [managerId], references: [id])
   hr            Employee?   @relation("LeaveHR", fields: [hrId], references: [id])
+
+  @@index([escalatedAt, status])
 }
 
 
@@ -220,6 +226,7 @@ model Task {
   priority      TaskPriority @default(MEDIUM)
   status        TaskStatus   @default(TODO)
   dueDate       DateTime?
+  notifiedAt    DateTime?
 
   assigneeId    String
   creatorId     String
@@ -233,6 +240,8 @@ model Task {
   creator       Employee  @relation("TaskCreator", fields: [creatorId], references: [id])
   project       Project?  @relation(fields: [projectId], references: [id])
   comments      TaskComment[]
+
+  @@index([notifiedAt, dueDate])
 }
 
 // ========================
