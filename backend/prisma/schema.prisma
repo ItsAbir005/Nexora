@@ -302,6 +302,23 @@ model EventLog {
   createdAt DateTime @default(now())
 }
 
+model AuditLog {
+  id         String   @id @default(cuid())
+  tenantId   String
+  actorId    String
+  actorRole  String
+  action     String
+  entityType String
+  entityId   String?
+  metadata   Json?
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+}
+
 model Room {
   id          String   @id @default(cuid())
   projectId   String
