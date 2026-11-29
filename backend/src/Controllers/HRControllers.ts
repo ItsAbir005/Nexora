@@ -1,5 +1,6 @@
 import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
+import { writeAuditLog } from "../utils/auditLog.js";
 
 //-----------------------------------------------------get Leave Requeste-----------------------------------------------------//
 
@@ -42,54 +43,56 @@ export const updateLeaveStatus = asyncHandler(async (req, res) => {
   const { leaveId, hrStatus } = req.body;
   const { tenantId, employeeId } = req;
 
-  if (!leaveId || !hrStatus) {
+  if (!tenantId || !employeeId || !leaveId || !hrStatus) {
     return res.status(400).json({ message: "leaveId and hrStatus required" });
   }
 
-  const validStatuses = ['APPROVED', 'REJECTED'];
-  if (!validStatuses.includes(hrStatus)) {
-    return res.status(400).json({ message: "hrStatus must be APPROVED or REJECTED" });
-  }
-
-  // HR decision is FINAL — it sets global status
-  const globalStatus = hrStatus === 'APPROVED' ? 'APPROVED' : 'REJECTED';
-
-  // Verify the leave belongs to this tenant before updating
   const existingLeave = await prisma.leave.findFirst({
-    where: { id: leaveId, tenantId },
+    where: { id: leaveId, tenantId, status: "PENDING", managerStatus: "APPROVED" },
+    select: { id: true, employeeId: true },
   });
   if (!existingLeave) {
-    return res.status(404).json({ message: 'Leave not found' });
+    return res.status(409).json({ message: "Leave must be approved by its manager before HR can finalize it" });
   }
 
-  const leave = await prisma.leave.update({
-    where: { id: leaveId },   // id is the unique field
+  const globalStatus = hrStatus === "APPROVED" ? "APPROVED" : "REJECTED";
+  const claim = await prisma.leave.updateMany({
+    where: { id: leaveId, tenantId, status: "PENDING", managerStatus: "APPROVED" },
     data: {
       hrStatus,
       hrId: employeeId,
       status: globalStatus,
       decisionAt: new Date(),
     },
-    include: {
-      employee: true,
-    },
   });
+  if (claim.count !== 1) {
+    return res.status(409).json({ message: "Leave was already processed. Refresh and try again." });
+  }
 
-  // 🔔 CREATE NOTIFICATION
+  const leave = await prisma.leave.findFirst({
+    where: { id: leaveId, tenantId },
+    include: { employee: true },
+  });
+  if (!leave) return res.status(404).json({ message: "Leave not found" });
+
   const notification = await prisma.notification.create({
     data: {
       userId: leave.employeeId,
+      tenantId,
       title: "Leave Decision Finalized",
-      message: `Your leave has been ${globalStatus === 'APPROVED' ? 'fully APPROVED by HR.' : 'REJECTED by HR.'}`,
+      message: `Your leave has been ${globalStatus === "APPROVED" ? "fully APPROVED by HR." : "REJECTED by HR."}`,
       type: "LEAVE",
     },
   });
 
-  // ⚡ Emit real-time event (guard in case socket not connected)
-  if (req.io) {
-    req.io.to(leave.employeeId).emit("leave-updated", { leave, notification });
-  }
+  await writeAuditLog(req, {
+    action: `LEAVE_HR_${globalStatus}`,
+    entityType: "Leave",
+    entityId: leaveId,
+    metadata: { employeeId: leave.employeeId },
+  });
 
+  if (req.io) req.io.to(leave.employeeId).emit("leave-updated", { leave, notification });
   res.json({ success: true, message: `Leave ${globalStatus} by HR`, leave });
 });
 
