@@ -116,6 +116,9 @@ export const addProject = asyncHandler(async (req, res, next) => {
   if (!tenantId) {
     return next(new ApiError(400, "Tenant ID missing in request"));
   }
+  if (typeof managerId !== 'string' || managerId.length === 0) {
+    return res.status(400).json({ message: "A manager ID is required" });
+  }
 
   const manager = await prisma.employee.findFirst({
     where: { id: managerId, tenantId, role: 'MANAGER', status: 'ACTIVE' },
