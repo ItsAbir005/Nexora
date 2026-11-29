@@ -43,7 +43,7 @@ export const updateLeaveStatus = asyncHandler(async (req, res) => {
   const { leaveId, hrStatus } = req.body;
   const { tenantId, employeeId } = req;
 
-  if (!tenantId || !employeeId || !leaveId || !hrStatus) {
+  if (!tenantId || !leaveId || !hrStatus) {
     return res.status(400).json({ message: "leaveId and hrStatus required" });
   }
 
@@ -60,7 +60,7 @@ export const updateLeaveStatus = asyncHandler(async (req, res) => {
     where: { id: leaveId, tenantId, status: "PENDING", managerStatus: "APPROVED" },
     data: {
       hrStatus,
-      hrId: employeeId,
+      hrId: employeeId ?? null,
       status: globalStatus,
       decisionAt: new Date(),
     },
