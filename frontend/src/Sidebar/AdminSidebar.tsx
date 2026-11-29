@@ -55,7 +55,7 @@ const AdminSidebar = ({ logout, user }: { logout: () => void; user?: any }) => {
     <div className="flex flex-col h-full bg-white border-r shadow-sm">
       {/* Header */}
       <div className="flex items-center justify-between p-4 border-b">
-        {!collapsed && <h1 className="font-bold text-lg">HRConnect Pro</h1>}
+        {!collapsed && <h1 className="font-bold text-lg">NEXORA</h1>}
 
         {/* Desktop Toggle */}
         <button
@@ -113,7 +113,7 @@ const AdminSidebar = ({ logout, user }: { logout: () => void; user?: any }) => {
 
       {/* Footer */}
       <div className="p-4 border-t text-xs text-gray-500 text-center">
-        © 2025 HRConnect Pro
+        © 2025 NEXORA
       </div>
     </div>
   );
@@ -128,7 +128,7 @@ const AdminSidebar = ({ logout, user }: { logout: () => void; user?: any }) => {
         >
           <Menu size={22} />
         </button>
-        <h1 className="ml-4 text-lg font-semibold">HRConnect Pro</h1>
+        <h1 className="ml-4 text-lg font-semibold">NEXORA</h1>
       </div>
 
       {/* Desktop Sidebar */}

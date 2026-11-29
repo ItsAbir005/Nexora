@@ -13,6 +13,8 @@ import ProfieManagement from "./pages/Admin/ProfieManagement";
 import EmpManagement from "./pages/Admin/EmpManagement";
 import InvitePage from "./pages/Admin/InvitePage";
 import HrInvitePage from "./pages/HR/HrInvitePage";
+import HrProManagement from "./pages/HR/HrProManagement";
+import HrEmpManagement from "./pages/HR/HrEmpManagement";
 import HrDashboard from "./pages/HR/HrDashboard";
 import HrDepManagement from "./pages/HR/HrDepManagement";
 import HrProfileManagement from "./pages/HR/HrProfileManagement";
@@ -55,6 +57,8 @@ const App = () => {
       <Route element={<ProtectedRoute allowed={["HR"]} />}>
         <Route path="/hr" element={<MainLayout />}>
           <Route path="dashboard" element={<HrDashboard />} />
+          <Route path="project" element={<HrProManagement />} />
+          <Route path="employee" element={<HrEmpManagement />} />
           <Route path="department" element={<HrDepManagement />} />
           <Route path="profile" element={<HrProfileManagement />} />
           <Route path="leave" element={<HrLeaveManagement />} />

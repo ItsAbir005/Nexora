@@ -1,22 +1,16 @@
-import React from 'react'
-import { Outlet } from 'react-router-dom'
-import MainSidebar from '../Sidebar/MainSidebar'
-import Navbar from '../components/common/Navbar'
-
-
-const MainLayout = () => {
+import { Outlet } from "react-router-dom";
+import MainSidebar from "../Sidebar/MainSidebar";
+import Navbar from "../components/common/Navbar";
+export default function MainLayout() {
   return (
-    <div className="flex h-screen bg-slate-50/50">
+    <div className="nx-app nx-legacy">
       <MainSidebar />
-      <div className="flex-1 flex flex-col min-h-screen overflow-hidden">
+      <div className="nx-main" style={{ height: "100vh", overflow: "auto" }}>
         <Navbar />
-        <main className="flex-1 overflow-y-auto p-6 lg:p-10">
+        <main>
           <Outlet />
         </main>
       </div>
     </div>
-  )
+  );
 }
-
-
-export default MainLayout

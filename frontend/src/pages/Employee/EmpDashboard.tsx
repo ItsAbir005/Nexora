@@ -1,3 +1,5 @@
+import ConnectionState from "../../components/nexora/ConnectionState";
+import Welcome from "../../components/nexora/Welcome";
 import React, { useState, useEffect, useContext } from "react";
 import axios from "axios";
 import {
@@ -23,7 +25,10 @@ const priorityColors: Record<string, string> = {
   HIGH: "bg-rose-100 text-rose-700",
 };
 
-const statusColors: Record<string, { bg: string; text: string; icon: React.ReactNode }> = {
+const statusColors: Record<
+  string,
+  { bg: string; text: string; icon: React.ReactNode }
+> = {
   TODO: {
     bg: "bg-slate-100",
     text: "text-slate-600",
@@ -43,17 +48,22 @@ const statusColors: Record<string, { bg: string; text: string; icon: React.React
 
 const EmpDashboard = () => {
   const { empStats, setEmpStats, user } = useContext(GlobleContext) as any;
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(!empStats);
 
   useEffect(() => {
     const fetchStats = async () => {
       if (empStats) setLoading(false);
       try {
-        const res = await axios.get("http://localhost:3000/api/admin/emp-dashboard-stats", {
-          withCredentials: true,
-        });
+        const res = await axios.get(
+          "http://localhost:3000/api/admin/emp-dashboard-stats",
+          {
+            withCredentials: true,
+          },
+        );
         setEmpStats(res.data);
       } catch (error) {
+        setLoadError(true);
         console.error("Employee Dashboard Error:", error);
       } finally {
         setLoading(false);
@@ -61,6 +71,9 @@ const EmpDashboard = () => {
     };
     fetchStats();
   }, []);
+
+  if (loadError && !loading)
+    return <ConnectionState onRetry={() => window.location.reload()} />;
 
   if (loading) {
     return (
@@ -75,16 +88,41 @@ const EmpDashboard = () => {
   }
 
   const stats = [
-    { title: "Total Projects", value: empStats?.stats?.totalProjects || 0, icon: Briefcase, color: "blue", delay: 0 },
-    { title: "Pending Tasks", value: empStats?.stats?.pendingTasks || 0, icon: Clock, color: "orange", delay: 0.1 },
-    { title: "In Progress", value: empStats?.stats?.inProgressTasks || 0, icon: Activity, color: "blue", delay: 0.2 },
-    { title: "Completed", value: empStats?.stats?.completedTasks || 0, icon: CheckCircle, color: "green", delay: 0.3 },
+    {
+      title: "Total Projects",
+      value: empStats?.stats?.totalProjects || 0,
+      icon: Briefcase,
+      color: "blue",
+      delay: 0,
+    },
+    {
+      title: "Pending Tasks",
+      value: empStats?.stats?.pendingTasks || 0,
+      icon: Clock,
+      color: "orange",
+      delay: 0.1,
+    },
+    {
+      title: "In Progress",
+      value: empStats?.stats?.inProgressTasks || 0,
+      icon: Activity,
+      color: "blue",
+      delay: 0.2,
+    },
+    {
+      title: "Completed",
+      value: empStats?.stats?.completedTasks || 0,
+      icon: CheckCircle,
+      color: "green",
+      delay: 0.3,
+    },
   ];
 
   const recentActivity: any[] = empStats?.recentActivity || [];
 
   return (
     <div className="p-4 md:p-8 space-y-8 bg-gray-50/50 min-h-screen">
+      <Welcome />
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -115,7 +153,8 @@ const EmpDashboard = () => {
           {recentActivity.length > 0 ? (
             <div className="space-y-3">
               {recentActivity.map((activity: any, index: number) => {
-                const st = statusColors[activity.status] || statusColors["TODO"];
+                const st =
+                  statusColors[activity.status] || statusColors["TODO"];
                 return (
                   <motion.div
                     key={activity.id || index}
@@ -125,7 +164,9 @@ const EmpDashboard = () => {
                     className="flex items-start gap-4 p-4 rounded-2xl hover:bg-gray-50 transition-colors border border-gray-50 group"
                   >
                     {/* Status icon */}
-                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${st.bg} ${st.text}`}>
+                    <div
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${st.bg} ${st.text}`}
+                    >
                       {st.icon}
                     </div>
 
@@ -137,12 +178,16 @@ const EmpDashboard = () => {
                         <div className="flex items-center gap-2">
                           {/* Priority badge */}
                           {activity.priority && (
-                            <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${priorityColors[activity.priority] || "bg-slate-100 text-slate-600"}`}>
+                            <span
+                              className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${priorityColors[activity.priority] || "bg-slate-100 text-slate-600"}`}
+                            >
                               {activity.priority}
                             </span>
                           )}
                           {/* Status badge */}
-                          <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${st.bg} ${st.text}`}>
+                          <span
+                            className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${st.bg} ${st.text}`}
+                          >
                             {(activity.status || "TODO").replace("_", " ")}
                           </span>
                         </div>
@@ -151,15 +196,17 @@ const EmpDashboard = () => {
                       {/* Project & creator row */}
                       <div className="flex items-center gap-3 mt-1.5 flex-wrap">
                         {activity.project && (
-                            <span className="flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
+                          <span className="flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-full">
                             <Briefcase className="w-2.5 h-2.5" />
                             {activity.project.name}
                           </span>
                         )}
                         <span className="text-xs text-gray-400 font-medium">
                           Assigned by{" "}
-                          <span className="font-bold text-gray-600">{activity.user}</span>
-                          {" "}({activity.creatorRole || "Manager"})
+                          <span className="font-bold text-gray-600">
+                            {activity.user}
+                          </span>{" "}
+                          ({activity.creatorRole || "Manager"})
                         </span>
                         <span className="text-xs text-gray-400">
                           {new Date(activity.date).toLocaleDateString()}
@@ -181,8 +228,12 @@ const EmpDashboard = () => {
               <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-4">
                 <CheckSquare className="w-8 h-8 text-gray-400" />
               </div>
-              <p className="text-gray-500 font-medium">No recent assignments yet.</p>
-              <p className="text-gray-400 text-sm mt-1">Tasks assigned by your manager will appear here.</p>
+              <p className="text-gray-500 font-medium">
+                No recent assignments yet.
+              </p>
+              <p className="text-gray-400 text-sm mt-1">
+                Tasks assigned by your manager will appear here.
+              </p>
             </div>
           )}
         </div>
@@ -201,26 +252,47 @@ const EmpDashboard = () => {
                   <Clock className="w-5 h-5 text-orange-600" />
                   <span className="font-medium text-orange-900">Pending</span>
                 </div>
-                <span className="text-xl font-bold text-orange-600">{empStats?.stats?.pendingLeaves || 0}</span>
+                <span className="text-xl font-bold text-orange-600">
+                  {empStats?.stats?.pendingLeaves || 0}
+                </span>
               </div>
               <div className="flex items-center justify-between p-4 bg-green-50 rounded-xl">
                 <div className="flex items-center gap-3">
                   <ShieldCheck className="w-5 h-5 text-green-600" />
                   <span className="font-medium text-green-900">Approved</span>
                 </div>
-                <span className="text-xl font-bold text-green-600">{empStats?.stats?.approvedLeaves || 0}</span>
+                <span className="text-xl font-bold text-green-600">
+                  {empStats?.stats?.approvedLeaves || 0}
+                </span>
               </div>
             </div>
           </div>
 
           {/* Task Progress card */}
           <div className="bg-blue-600 p-6 rounded-2xl text-white shadow-lg shadow-blue-200">
-            <h3 className="text-sm font-black uppercase tracking-widest mb-4 text-blue-100">Task Progress</h3>
+            <h3 className="text-sm font-black uppercase tracking-widest mb-4 text-blue-100">
+              Task Progress
+            </h3>
             <div className="space-y-3">
               {[
-                { label: "Completed", value: empStats?.stats?.completedTasks || 0, total: empStats?.stats?.totalTasks || 1, color: "bg-emerald-400" },
-                { label: "In Progress", value: empStats?.stats?.inProgressTasks || 0, total: empStats?.stats?.totalTasks || 1, color: "bg-amber-400" },
-                { label: "Todo", value: empStats?.stats?.pendingTasks || 0, total: empStats?.stats?.totalTasks || 1, color: "bg-slate-400" },
+                {
+                  label: "Completed",
+                  value: empStats?.stats?.completedTasks || 0,
+                  total: empStats?.stats?.totalTasks || 1,
+                  color: "bg-emerald-400",
+                },
+                {
+                  label: "In Progress",
+                  value: empStats?.stats?.inProgressTasks || 0,
+                  total: empStats?.stats?.totalTasks || 1,
+                  color: "bg-amber-400",
+                },
+                {
+                  label: "Todo",
+                  value: empStats?.stats?.pendingTasks || 0,
+                  total: empStats?.stats?.totalTasks || 1,
+                  color: "bg-slate-400",
+                },
               ].map((item) => (
                 <div key={item.label}>
                   <div className="flex justify-between text-xs font-bold mb-1">
@@ -230,7 +302,9 @@ const EmpDashboard = () => {
                   <div className="h-1.5 bg-white/20 rounded-full overflow-hidden">
                     <div
                       className={`h-full ${item.color} rounded-full transition-all duration-700`}
-                      style={{ width: `${Math.round((item.value / item.total) * 100)}%` }}
+                      style={{
+                        width: `${Math.round((item.value / item.total) * 100)}%`,
+                      }}
                     />
                   </div>
                 </div>

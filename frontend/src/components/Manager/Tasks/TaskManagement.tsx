@@ -1,3 +1,5 @@
+import ConnectionState from "../../nexora/ConnectionState";
+import TaskViews from "../../nexora/TaskViews";
 import React, { useState, useEffect, useContext } from "react";
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
@@ -24,6 +26,7 @@ const TaskManagement = () => {
   const [projects, setProjects] = useState<any[]>([]);
   const [projectMembers, setProjectMembers] = useState<any[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(false);
+  const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [showModal, setShowModal] = useState(false);
@@ -58,6 +61,8 @@ const TaskManagement = () => {
   }, []);
 
   const fetchData = async () => {
+    setLoadError(false);
+    setLoading(true);
     try {
       const [tasksRes, projectsRes] = await Promise.all([
         axios.get(`${BASE}/manager-tasks`, { withCredentials: true }),
@@ -66,6 +71,7 @@ const TaskManagement = () => {
       setTasks(tasksRes.data.tasks);
       setProjects(projectsRes.data.projects || []);
     } catch (err) {
+      setLoadError(true);
       console.error("Error fetching tasks:", err);
     } finally {
       setLoading(false);
@@ -81,9 +87,12 @@ const TaskManagement = () => {
     }
     setLoadingMembers(true);
     try {
-      const res = await axios.get(`${BASE}/manager-project/${projectId}/members`, {
-        withCredentials: true,
-      });
+      const res = await axios.get(
+        `${BASE}/manager-project/${projectId}/members`,
+        {
+          withCredentials: true,
+        },
+      );
       setProjectMembers(res.data.members || []);
     } catch {
       setProjectMembers([]);
@@ -109,7 +118,14 @@ const TaskManagement = () => {
       });
       setTasks([res.data.task, ...tasks]);
       setShowModal(false);
-      setNewTask({ title: "", description: "", priority: "MEDIUM", assigneeId: "", projectId: "", dueDate: "" });
+      setNewTask({
+        title: "",
+        description: "",
+        priority: "MEDIUM",
+        assigneeId: "",
+        projectId: "",
+        dueDate: "",
+      });
       setProjectMembers([]);
     } catch (err) {
       console.error("Error creating task:", err);
@@ -121,7 +137,9 @@ const TaskManagement = () => {
   const handleDeleteTask = async (taskId: string) => {
     if (!window.confirm("Delete this task?")) return;
     try {
-      await axios.delete(`${BASE}/manager-task/${taskId}`, { withCredentials: true });
+      await axios.delete(`${BASE}/manager-task/${taskId}`, {
+        withCredentials: true,
+      });
       setTasks(tasks.filter((t) => t.id !== taskId));
     } catch (err) {
       console.error("Error deleting task:", err);
@@ -132,10 +150,14 @@ const TaskManagement = () => {
     const matchesFilter = filter === "ALL" || task.status === filter;
     const matchesSearch =
       task.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      task.assignee?.firstName?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      task.assignee?.firstName
+        ?.toLowerCase()
+        .includes(searchQuery.toLowerCase()) ||
       task.project?.name?.toLowerCase().includes(searchQuery.toLowerCase());
     return matchesFilter && matchesSearch;
   });
+
+  if (loadError && !loading) return <ConnectionState onRetry={fetchData} />;
 
   if (loading) {
     return (
@@ -156,7 +178,9 @@ const TaskManagement = () => {
           <div className="absolute -top-14 -right-14 w-52 h-52 bg-emerald-100/60 rounded-full blur-2xl pointer-events-none" />
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
             <div>
-              <h1 className="text-3xl font-black text-slate-900 tracking-tight">Task Operations</h1>
+              <h1 className="text-3xl font-black text-slate-900 tracking-tight">
+                Task Operations
+              </h1>
               <p className="text-slate-500 font-medium mt-1 uppercase text-[10px] tracking-widest">
                 Project-Scoped Workflow Control
               </p>
@@ -205,6 +229,20 @@ const TaskManagement = () => {
           </div>
           <div className="flex items-center gap-2 bg-white/80 p-1.5 rounded-2xl border border-slate-100 shadow-sm self-end">
             <button
+              aria-label="Board view"
+              onClick={() => setViewMode("board")}
+              className={`nx-button ${viewMode === "board" ? "primary" : ""}`}
+            >
+              Board
+            </button>
+            <button
+              aria-label="Calendar view"
+              onClick={() => setViewMode("calendar")}
+              className={`nx-button ${viewMode === "calendar" ? "primary" : ""}`}
+            >
+              Calendar
+            </button>
+            <button
               onClick={() => setViewMode("grid")}
               className={`p-2 rounded-xl transition-all ${viewMode === "grid" ? "bg-emerald-50 text-emerald-600" : "text-slate-400 hover:text-slate-600"}`}
             >
@@ -221,8 +259,26 @@ const TaskManagement = () => {
 
         {/* Task Grid/List */}
         <AnimatePresence mode="popLayout">
-          {viewMode === "grid" ? (
-            <motion.div layout className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {viewMode === "board" || viewMode === "calendar" ? (
+            <TaskViews
+              tasks={filteredTasks}
+              mode={viewMode}
+              endpoint={`${BASE}/manager-task`}
+              method="put"
+              onTaskChange={(updated) =>
+                setTasks((previous) =>
+                  previous.map((task) =>
+                    task.id === updated.id ? { ...task, ...updated } : task,
+                  ),
+                )
+              }
+              onComments={setCommentTask}
+            />
+          ) : viewMode === "grid" ? (
+            <motion.div
+              layout
+              className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+            >
               {filteredTasks.map((task) => (
                 <motion.div
                   layout
@@ -243,7 +299,9 @@ const TaskManagement = () => {
                   )}
 
                   <div className="flex items-start justify-between mb-5">
-                    <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${priorityColors[task.priority]}`}>
+                    <span
+                      className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${priorityColors[task.priority]}`}
+                    >
                       {task.priority} Priority
                     </span>
                     <button
@@ -274,13 +332,17 @@ const TaskManagement = () => {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2 text-slate-500">
                         <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-[10px] font-bold text-slate-600 uppercase">
-                          {task.assignee?.firstName?.[0] || "U"}{task.assignee?.lastName?.[0] || ""}
+                          {task.assignee?.firstName?.[0] || "U"}
+                          {task.assignee?.lastName?.[0] || ""}
                         </div>
                         <span className="text-xs font-bold text-slate-700 truncate max-w-[100px]">
-                          {task.assignee?.firstName} {task.assignee?.lastName || ""}
+                          {task.assignee?.firstName}{" "}
+                          {task.assignee?.lastName || ""}
                         </span>
                       </div>
-                      <span className={`text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded-xl ${statusColors[task.status] || "bg-slate-100 text-slate-600"}`}>
+                      <span
+                        className={`text-[9px] font-black uppercase tracking-widest px-3 py-1.5 rounded-xl ${statusColors[task.status] || "bg-slate-100 text-slate-600"}`}
+                      >
                         {task.status.replace("_", " ")}
                       </span>
                     </div>
@@ -300,24 +362,46 @@ const TaskManagement = () => {
               ))}
             </motion.div>
           ) : (
-            <motion.div layout className="bg-white rounded-[2rem] border border-slate-100 overflow-hidden shadow-sm">
+            <motion.div
+              layout
+              className="bg-white rounded-[2rem] border border-slate-100 overflow-hidden shadow-sm"
+            >
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/50">
-                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Assignment</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Project</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Assignee</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Priority</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Status</th>
-                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Action</th>
+                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      Assignment
+                    </th>
+                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      Project
+                    </th>
+                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      Assignee
+                    </th>
+                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      Priority
+                    </th>
+                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                      Status
+                    </th>
+                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">
+                      Action
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-50">
                   {filteredTasks.map((task) => (
-                    <tr key={task.id} className="hover:bg-slate-50/40 transition-colors group">
+                    <tr
+                      key={task.id}
+                      className="hover:bg-slate-50/40 transition-colors group"
+                    >
                       <td className="px-8 py-5">
-                        <p className="font-bold text-slate-800 text-sm">{task.title}</p>
-                        <p className="text-[10px] text-slate-400 font-medium truncate max-w-xs">{task.description}</p>
+                        <p className="font-bold text-slate-800 text-sm">
+                          {task.title}
+                        </p>
+                        <p className="text-[10px] text-slate-400 font-medium truncate max-w-xs">
+                          {task.description}
+                        </p>
                       </td>
                       <td className="px-8 py-5">
                         {task.project ? (
@@ -326,24 +410,31 @@ const TaskManagement = () => {
                             {task.project.name}
                           </span>
                         ) : (
-                          <span className="text-[10px] text-slate-300 font-medium">—</span>
+                          <span className="text-[10px] text-slate-300 font-medium">
+                            —
+                          </span>
                         )}
                       </td>
                       <td className="px-8 py-5">
                         <div className="flex items-center gap-2">
                           <User className="w-3.5 h-3.5 text-slate-300" />
                           <span className="text-xs font-bold text-slate-600">
-                            {task.assignee?.firstName} {task.assignee?.lastName || ""}
+                            {task.assignee?.firstName}{" "}
+                            {task.assignee?.lastName || ""}
                           </span>
                         </div>
                       </td>
                       <td className="px-8 py-5">
-                        <span className={`px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border ${priorityColors[task.priority]}`}>
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border ${priorityColors[task.priority]}`}
+                        >
                           {task.priority}
                         </span>
                       </td>
                       <td className="px-8 py-5">
-                        <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-1 rounded-lg ${statusColors[task.status] || "bg-slate-100 text-slate-600"}`}>
+                        <span
+                          className={`text-[8px] font-black uppercase tracking-widest px-2 py-1 rounded-lg ${statusColors[task.status] || "bg-slate-100 text-slate-600"}`}
+                        >
                           {task.status.replace("_", " ")}
                         </span>
                       </td>
@@ -389,13 +480,18 @@ const TaskManagement = () => {
                 className="bg-white rounded-[2.5rem] w-full max-w-xl p-10 relative z-10 shadow-2xl overflow-hidden"
               >
                 <div className="absolute top-0 right-0 p-6">
-                  <button onClick={() => setShowModal(false)} className="p-2 hover:bg-slate-50 rounded-xl transition-colors">
+                  <button
+                    onClick={() => setShowModal(false)}
+                    className="p-2 hover:bg-slate-50 rounded-xl transition-colors"
+                  >
                     <X className="w-5 h-5 text-slate-400" />
                   </button>
                 </div>
 
                 <div className="mb-8">
-                  <h2 className="text-2xl font-black text-slate-900 tracking-tight">New Assignment</h2>
+                  <h2 className="text-2xl font-black text-slate-900 tracking-tight">
+                    New Assignment
+                  </h2>
                   <p className="text-slate-400 font-bold text-[10px] uppercase tracking-widest mt-1">
                     Configure workspace task — select a project first
                   </p>
@@ -412,21 +508,29 @@ const TaskManagement = () => {
                       onChange={(e) => handleProjectSelect(e.target.value)}
                       className="w-full bg-slate-50 border-none rounded-2xl py-3.5 px-5 font-bold text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none"
                     >
-                      <option value="">No specific project (general task)</option>
+                      <option value="">
+                        No specific project (general task)
+                      </option>
                       {projects.map((p) => (
-                        <option key={p.id} value={p.id}>{p.name} — {p.client}</option>
+                        <option key={p.id} value={p.id}>
+                          {p.name} — {p.client}
+                        </option>
                       ))}
                     </select>
                   </div>
 
                   {/* Task Title */}
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Task Title *</label>
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                      Task Title *
+                    </label>
                     <input
                       required
                       type="text"
                       value={newTask.title}
-                      onChange={(e) => setNewTask({ ...newTask, title: e.target.value })}
+                      onChange={(e) =>
+                        setNewTask({ ...newTask, title: e.target.value })
+                      }
                       placeholder="e.g. Q2 Performance Review"
                       className="w-full bg-slate-50 border-none rounded-2xl py-3.5 px-5 font-bold text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none"
                     />
@@ -434,11 +538,15 @@ const TaskManagement = () => {
 
                   {/* Description */}
                   <div className="space-y-1.5">
-                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Description</label>
+                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                      Description
+                    </label>
                     <textarea
                       rows={2}
                       value={newTask.description}
-                      onChange={(e) => setNewTask({ ...newTask, description: e.target.value })}
+                      onChange={(e) =>
+                        setNewTask({ ...newTask, description: e.target.value })
+                      }
                       placeholder="Define the scope and objectives..."
                       className="w-full bg-slate-50 border-none rounded-2xl py-3.5 px-5 font-bold text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none resize-none"
                     />
@@ -447,10 +555,14 @@ const TaskManagement = () => {
                   <div className="grid grid-cols-2 gap-4">
                     {/* Priority */}
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Priority</label>
+                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                        Priority
+                      </label>
                       <select
                         value={newTask.priority}
-                        onChange={(e) => setNewTask({ ...newTask, priority: e.target.value })}
+                        onChange={(e) =>
+                          setNewTask({ ...newTask, priority: e.target.value })
+                        }
                         className="w-full bg-slate-50 border-none rounded-2xl py-3.5 px-5 font-bold text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none"
                       >
                         <option value="LOW">Low</option>
@@ -461,11 +573,15 @@ const TaskManagement = () => {
 
                     {/* Due Date */}
                     <div className="space-y-1.5">
-                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Due Date</label>
+                      <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">
+                        Due Date
+                      </label>
                       <input
                         type="date"
                         value={newTask.dueDate}
-                        onChange={(e) => setNewTask({ ...newTask, dueDate: e.target.value })}
+                        onChange={(e) =>
+                          setNewTask({ ...newTask, dueDate: e.target.value })
+                        }
                         className="w-full bg-slate-50 border-none rounded-2xl py-3.5 px-5 font-bold text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none"
                       />
                     </div>
@@ -475,44 +591,62 @@ const TaskManagement = () => {
                   <div className="space-y-1.5">
                     <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1 flex items-center gap-1.5">
                       <User className="w-3 h-3" />
-                      Assignee * {newTask.projectId && "(filtered to project members)"}
+                      Assignee *{" "}
+                      {newTask.projectId && "(filtered to project members)"}
                     </label>
                     {loadingMembers ? (
                       <div className="flex items-center gap-2 bg-slate-50 rounded-2xl py-3.5 px-5">
                         <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
-                        <span className="text-sm text-slate-400 font-medium">Loading members...</span>
+                        <span className="text-sm text-slate-400 font-medium">
+                          Loading members...
+                        </span>
                       </div>
                     ) : (
                       <select
                         required
                         value={newTask.assigneeId}
-                        onChange={(e) => setNewTask({ ...newTask, assigneeId: e.target.value })}
+                        onChange={(e) =>
+                          setNewTask({ ...newTask, assigneeId: e.target.value })
+                        }
                         className="w-full bg-slate-50 border-none rounded-2xl py-3.5 px-5 font-bold text-slate-700 focus:ring-2 focus:ring-emerald-500 outline-none"
                       >
                         <option value="">Select Employee</option>
-                        {(newTask.projectId ? projectMembers : []).map((emp) => (
-                          <option key={emp.id} value={emp.id}>
-                            {emp.firstName} {emp.lastName || ""} ({emp.role})
-                          </option>
-                        ))}
+                        {(newTask.projectId ? projectMembers : []).map(
+                          (emp) => (
+                            <option key={emp.id} value={emp.id}>
+                              {emp.firstName} {emp.lastName || ""} ({emp.role})
+                            </option>
+                          ),
+                        )}
                         {newTask.projectId && projectMembers.length === 0 && (
-                          <option disabled>No members in this project yet</option>
+                          <option disabled>
+                            No members in this project yet
+                          </option>
                         )}
                       </select>
                     )}
-                    {newTask.projectId && projectMembers.length === 0 && !loadingMembers && (
-                      <p className="text-[10px] text-amber-600 font-bold ml-1">
-                        ⚠ This project has no members assigned yet.
-                      </p>
-                    )}
+                    {newTask.projectId &&
+                      projectMembers.length === 0 &&
+                      !loadingMembers && (
+                        <p className="text-[10px] text-amber-600 font-bold ml-1">
+                          ⚠ This project has no members assigned yet.
+                        </p>
+                      )}
                   </div>
 
                   <div className="flex pt-2">
                     <button
-                      disabled={submitting || (!!newTask.projectId && projectMembers.length === 0)}
+                      disabled={
+                        submitting ||
+                        (!!newTask.projectId && projectMembers.length === 0)
+                      }
                       className="flex-1 bg-emerald-600 text-white font-black uppercase text-xs tracking-[0.2em] py-4 rounded-2xl shadow-xl shadow-emerald-600/20 hover:bg-emerald-700 transition-all flex items-center justify-center gap-3 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      {submitting ? <Loader2 className="w-5 h-5 animate-spin" /> : <CheckCircle2 className="w-5 h-5" />}
+                      {submitting ? (
+                        <Loader2 className="w-5 h-5 animate-spin" />
+                      ) : (
+                        <CheckCircle2 className="w-5 h-5" />
+                      )}
                       Deploy Task
                     </button>
                   </div>

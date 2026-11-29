@@ -1,3 +1,4 @@
+import AuthFrame from "../../components/nexora/AuthFrame";
 import React, { useState } from "react";
 import axios from "axios";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -11,7 +12,6 @@ const SetPassword = () => {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
-
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -27,13 +27,14 @@ const SetPassword = () => {
       return;
     }
 
-
-
     try {
-      const res = await axios.post("http://localhost:3000/api/auth/setPassword", {
-        token,
-        password,
-      });
+      const res = await axios.post(
+        "http://localhost:3000/api/auth/setPassword",
+        {
+          token,
+          password,
+        },
+      );
 
       if (res.status === 200) {
         setSuccess(true);
@@ -42,68 +43,61 @@ const SetPassword = () => {
         }, 2000); // Redirect to login after 2 seconds
       }
     } catch (err: any) {
-      setError(err?.response?.data?.message || "Something went wrong Setting Password");
+      setError(
+        err?.response?.data?.message || "Something went wrong Setting Password",
+      );
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
-      <div className="bg-white shadow-md rounded-2xl p-8 w-full max-w-sm">
-        <h2 className="text-2xl font-semibold text-center mb-6">Create Password</h2>
-
-        {!token ? (
-          <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative">
-            <span className="block sm:inline">No token found in the URL. Please use the link from your email.</span>
-          </div>
-        ) : success ? (
-          <div className="bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded relative text-center">
-            <span className="block sm:inline">Password set successfully! Redirecting to login...</span>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit}>
-            {error && (
-              <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-2 rounded relative mb-4 text-sm">
-                <span className="block sm:inline">{error}</span>
-              </div>
-            )}
-
-            <div className="mb-4">
-              <label className="block text-gray-700 mb-1 font-medium">New Password</label>
-              <input
-                type="password"
-                placeholder="Enter new password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full border rounded-lg p-2 outline-none focus:ring focus:ring-blue-200"
-                required
-                minLength={6}
-              />
+    <AuthFrame>
+      <div className="nx-eyebrow">A FRESH START</div>
+      <h1>Make it yours.</h1>
+      <p>Set a secure password to join your NEXORA workspace.</p>
+      {!token ? (
+        <div role="alert" className="nx-auth-error">
+          Your setup token is missing. Please open the invitation link from your
+          email.
+        </div>
+      ) : success ? (
+        <div role="status" className="nx-info">
+          Password set. Taking you to sign in…
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit}>
+          {error && (
+            <div role="alert" className="nx-auth-error">
+              {error}
             </div>
-
-            <div className="mb-6">
-              <label className="block text-gray-700 mb-1 font-medium">Confirm Password</label>
-              <input
-                type="password"
-                placeholder="Confirm new password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full border rounded-lg p-2 outline-none focus:ring focus:ring-blue-200"
-                required
-                minLength={6}
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="w-full bg-blue-600 hover:bg-blue-700 transition text-white font-semibold py-2 rounded-lg"
-            >
-              Set Password
-            </button>
-          </form>
-        )}
-      </div>
-    </div>
+          )}
+          <label>
+            New password
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={6}
+            />
+          </label>
+          <label>
+            Confirm password
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              required
+              minLength={6}
+            />
+          </label>
+          <button className="nx-button primary" type="submit">
+            Set password & find your flow
+          </button>
+        </form>
+      )}
+    </AuthFrame>
   );
 };
-
 export default SetPassword;
