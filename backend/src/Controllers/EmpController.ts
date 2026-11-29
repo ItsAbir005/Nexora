@@ -1,5 +1,6 @@
 import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
+import { writeAuditLog } from "../utils/auditLog.js";
 
 export const getEmpProjects = asyncHandler(async (req, res, next) => {
     const { tenantId, employeeId } = req;
@@ -53,10 +54,27 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const employee = await prisma.employee.findUnique({
-        where: { id: employeeId },
-        select: { departmentId: true },
+    const employee = await prisma.employee.findFirst({
+        where: { id: employeeId, tenantId, status: "ACTIVE" },
+        select: { id: true, departmentId: true },
     });
+    if (!employee) return res.status(404).json({ message: "Active employee not found" });
+
+    const leaveStart = new Date(startDate);
+    const leaveEnd = new Date(endDate);
+    const overlap = await prisma.leave.findFirst({
+        where: {
+            tenantId,
+            employeeId,
+            status: { in: ["PENDING", "APPROVED"] },
+            startDate: { lte: leaveEnd },
+            endDate: { gte: leaveStart },
+        },
+        select: { id: true },
+    });
+    if (overlap) {
+        return res.status(409).json({ message: "This leave request overlaps an existing pending or approved leave" });
+    }
 
     const departmentManager = employee?.departmentId
         ? await prisma.employee.findFirst({
@@ -76,6 +94,9 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
     });
 
     const resolvedManagerId = departmentManager?.id || project?.managerId || null;
+    if (!resolvedManagerId) {
+        return res.status(409).json({ message: "No active manager is assigned to review your leave request" });
+    }
 
     const newLeave = await prisma.leave.create({
         data: {
@@ -83,12 +104,13 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
             employeeId,
             managerId: resolvedManagerId,
             type,
-            startDate: new Date(startDate),
-            endDate: new Date(endDate),
+            startDate: leaveStart,
+            endDate: leaveEnd,
             reason,
             appliedAt: new Date()
         }
     });
+    await writeAuditLog(req, { action: "LEAVE_APPLIED", entityType: "Leave", entityId: newLeave.id, metadata: { type, startDate: leaveStart.toISOString(), endDate: leaveEnd.toISOString() } });
     res.status(201).json({ message: "Leave applied successfully", leave: newLeave });
 });
 

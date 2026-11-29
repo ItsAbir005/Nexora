@@ -16,19 +16,20 @@ import {
 } from '../Controllers/AuthController.js';
 import { AuthenticateMiddleware, authorize } from '../middlewares/AuthMiddleware.js';
 import { uploadImage } from '../utils/cloudinary.js';
+import { schemas, validateBody } from '../middlewares/RequestValidation.js';
 
 const router = express.Router();
 
 // ── Public ────────────────────────────────────────────────────────────────────
-router.post('/register', register);
-router.post('/login', login);
-router.post('/employeeLogin', employeeLogin);
-router.post('/setPassword', setEmployeePassword);
+router.post('/register', validateBody(schemas.register), register);
+router.post('/login', validateBody(schemas.login), login);
+router.post('/employeeLogin', validateBody(schemas.login), employeeLogin);
+router.post('/setPassword', validateBody(schemas.setPassword), setEmployeePassword);
 
 // ── Authenticated ─────────────────────────────────────────────────────────────
 router.get('/me', AuthenticateMiddleware, getMe);
 router.put('/updateMe', AuthenticateMiddleware, updateMe);
-router.put('/changePassword', AuthenticateMiddleware, changePassword);
+router.put('/changePassword', AuthenticateMiddleware, validateBody(schemas.changePassword), changePassword);
 router.put('/profile-pic', AuthenticateMiddleware, uploadImage.single('image'), uploadProfilePic);
 router.post('/logout', logout);
 

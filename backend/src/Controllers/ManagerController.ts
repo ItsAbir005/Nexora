@@ -1,5 +1,6 @@
 import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
+import { writeAuditLog } from "../utils/auditLog.js";
 
 const getManagerDepartmentId = async (tenantId: string, employeeId: string) => {
     const manager = await prisma.employee.findFirst({
@@ -298,69 +299,74 @@ export const getManagerLeaves = asyncHandler(async (req, res, next) => {
 
 //-----------------------------------------------------Update Manager Leave Status-----------------------------------------------------//
 
-export const updateManagerLeaveStatus = asyncHandler(async (req, res, next) => {
+export const updateManagerLeaveStatus = asyncHandler(async (req, res) => {
     const { tenantId, employeeId } = req;
     const { leaveId, managerStatus } = req.body;
 
-    if (!leaveId || !managerStatus) {
+    if (!tenantId || !employeeId || !leaveId || !managerStatus) {
         return res.status(400).json({ message: "leaveId and managerStatus are required" });
     }
 
-    const validStatuses = ['APPROVED', 'REJECTED'];
-    if (!validStatuses.includes(managerStatus)) {
-        return res.status(400).json({ message: "managerStatus must be APPROVED or REJECTED" });
-    }
-
     const managerDepartmentId = await getManagerDepartmentId(tenantId, employeeId);
+    const accessWhere = {
+        id: leaveId,
+        tenantId,
+        status: "PENDING" as const,
+        managerStatus: "PENDING" as const,
+        OR: [
+            { managerId: employeeId },
+            ...(managerDepartmentId ? [{ employee: { departmentId: managerDepartmentId } }] : []),
+        ],
+    };
 
-    // Verify this leave belongs to this manager
     const existingLeave = await prisma.leave.findFirst({
-        where: {
-            id: leaveId,
-            tenantId,
-            OR: [
-                { managerId: employeeId },
-                ...(managerDepartmentId ? [{ employee: { departmentId: managerDepartmentId } }] : []),
-            ],
-        }
+        where: accessWhere,
+        select: { id: true, employeeId: true },
     });
-
     if (!existingLeave) {
-        return res.status(403).json({ message: "Leave not found or unauthorized" });
+        return res.status(409).json({ message: "Leave not found, already processed, or unauthorized" });
     }
 
-    // If Manager REJECTS → global status becomes REJECTED immediately
-    // If Manager APPROVES → pass it to HR (global status remains PENDING)
-    const globalStatus = managerStatus === 'REJECTED' ? 'REJECTED' : 'PENDING';
-
-    const updatedLeave = await prisma.leave.update({
-        where: { id: leaveId },
+    const globalStatus = managerStatus === "REJECTED" ? "REJECTED" : "PENDING";
+    const claim = await prisma.leave.updateMany({
+        where: accessWhere,
         data: {
             managerId: employeeId,
             managerStatus,
-            status: globalStatus
+            status: globalStatus,
+            ...(managerStatus === "REJECTED" ? { decisionAt: new Date() } : {}),
         },
-        include: {
-            employee: {
-                select: { firstName: true, lastName: true, email: true }
-            }
-        }
     });
+    if (claim.count !== 1) {
+        return res.status(409).json({ message: "Leave was already processed. Refresh and try again." });
+    }
 
-    // Emit real-time notification to the employee
+    const updatedLeave = await prisma.leave.findFirst({
+        where: { id: leaveId, tenantId },
+        include: { employee: { select: { firstName: true, lastName: true, email: true } } },
+    });
+    if (!updatedLeave) return res.status(404).json({ message: "Leave not found" });
+
     const notification = await prisma.notification.create({
         data: {
             userId: updatedLeave.employeeId,
+            tenantId,
             title: "Leave Status Updated",
-            message: `Your leave request has been ${managerStatus === 'APPROVED' ? 'approved by your Manager. Awaiting HR final approval.' : 'rejected by your Manager.'}`,
-            type: "LEAVE"
-        }
+            message: managerStatus === "APPROVED"
+                ? "Your leave request has been approved by your Manager. Awaiting HR final approval."
+                : "Your leave request has been rejected by your Manager.",
+            type: "LEAVE",
+        },
     });
 
-    if (req.io) {
-        req.io.to(updatedLeave.employeeId).emit("leave-updated", { leave: updatedLeave, notification });
-    }
+    await writeAuditLog(req, {
+        action: `LEAVE_MANAGER_${managerStatus}`,
+        entityType: "Leave",
+        entityId: leaveId,
+        metadata: { employeeId: updatedLeave.employeeId },
+    });
 
+    if (req.io) req.io.to(updatedLeave.employeeId).emit("leave-updated", { leave: updatedLeave, notification });
     res.status(200).json({ success: true, message: `Leave ${managerStatus} by Manager`, leave: updatedLeave });
 });
 

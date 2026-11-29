@@ -5,6 +5,7 @@ import { applyLeave, getEmpProjects, getLeaves, getEmpTasks, updateEmpTaskStatus
 import { getHRLeaves, updateLeaveStatus, getHrDashboardStats } from '../Controllers/HRControllers.js';
 import { getManagerProjects, addProjectMember, updateProjectStatus, getManagerDashboardStats, getManagerLeaves, updateManagerLeaveStatus, getManagerTasks, createTask, updateTaskStatus, deleteTask, getProjectMembers } from '../Controllers/ManagerController.js';
 import { getTaskComments, addComment, deleteComment } from '../Controllers/CommentController.js';
+import { schemas, validateBody } from '../middlewares/RequestValidation.js';
 
 
 const router = express.Router();
@@ -19,11 +20,11 @@ router.get('/dashboard-stats', AuthenticateMiddleware, authorize('ADMIN'), getDa
 router.delete('/deleteProject/:projectId', AuthenticateMiddleware, authorize('ADMIN'), deleteProject);
 
 router.get('/getEmpProject',AuthenticateMiddleware,getEmpProjects);
-router.post('/applyLeave',AuthenticateMiddleware, applyLeave);
+router.post('/applyLeave', AuthenticateMiddleware, validateBody(schemas.applyLeave), applyLeave);
 router.get('/getLeaves',AuthenticateMiddleware, getLeaves);
 
 router.get('/getHRLeave',AuthenticateMiddleware,authorize('ADMIN', 'HR'), getHRLeaves);
-router.post('/updateLeaveStatus',AuthenticateMiddleware,authorize('ADMIN', 'HR'), updateLeaveStatus);
+router.post('/updateLeaveStatus', AuthenticateMiddleware, authorize('ADMIN', 'HR'), validateBody(schemas.hrLeaveDecision), updateLeaveStatus);
 router.get('/hr-dashboard-stats', AuthenticateMiddleware, authorize('ADMIN', 'HR'), getHrDashboardStats);
 
 //====================== MANAGER ======================//
@@ -32,7 +33,7 @@ router.get('/manager-projects', AuthenticateMiddleware, authorize('MANAGER', 'AD
 router.post('/manager-project/:projectId/members', AuthenticateMiddleware, authorize('MANAGER', 'ADMIN'), addProjectMember);
 router.put('/manager-project/:projectId/status', AuthenticateMiddleware, authorize('MANAGER', 'ADMIN'), updateProjectStatus);
 router.get('/manager-leaves', AuthenticateMiddleware, authorize('MANAGER', 'ADMIN'), getManagerLeaves);
-router.put('/manager-leave-status', AuthenticateMiddleware, authorize('MANAGER', 'ADMIN'), updateManagerLeaveStatus);
+router.put('/manager-leave-status', AuthenticateMiddleware, authorize('MANAGER', 'ADMIN'), validateBody(schemas.leaveDecision), updateManagerLeaveStatus);
 
 router.get('/manager-tasks', AuthenticateMiddleware, authorize('MANAGER', 'ADMIN'), getManagerTasks);
 router.post('/manager-task', AuthenticateMiddleware, authorize('MANAGER', 'ADMIN'), createTask);

@@ -104,7 +104,8 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
     maxAge: 24 * 60 * 60 * 1000,
   });
 
-  res.json({ message: "Login successful", role: tenant.role, tenant, token });
+  const { password: _tenantPassword, ...safeTenant } = tenant;
+  res.json({ message: "Login successful", role: tenant.role, tenant: safeTenant, token });
 });
 
 
@@ -145,7 +146,8 @@ export const employeeLogin = asyncHandler(async (req: Request, res: Response) =>
     maxAge: 24 * 60 * 60 * 1000,
   });
 
-  res.json({ message: "Login successful", role: employee.role, employee, token });
+  const { password: _employeePassword, setupToken: _setupToken, setupTokenExpiry: _setupTokenExpiry, ...safeEmployee } = employee;
+  res.json({ message: "Login successful", role: employee.role, employee: safeEmployee, token });
 });
 
 
