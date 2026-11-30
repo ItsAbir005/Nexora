@@ -278,7 +278,7 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     message: emailWarning ?? `Employee invited successfully. Invite email sent to ${email}.`,
     emailSent: !emailWarning,
     setupLink: emailWarning ? link : undefined,
-    employee: newEmployee,
+    employee: { ...newEmployee, salary: newEmployee.salary == null ? null : Number(newEmployee.salary) },
   });
 });
 
@@ -344,7 +344,7 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
     message: emailWarning ?? "Employee added successfully and verification link sent.",
     emailSent: !emailWarning,
     setupLink: emailWarning ? link : undefined,
-    employee: newEmployee,
+    employee: { ...newEmployee, salary: newEmployee.salary == null ? null : Number(newEmployee.salary) },
   });
 });
 
