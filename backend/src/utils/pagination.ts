@@ -9,7 +9,7 @@ export const getPagination = (
   defaults: { page?: number; limit?: number; maxLimit?: number } = {},
 ): Pagination => {
   const defaultPage = defaults.page ?? 1;
-  const defaultLimit = defaults.limit ?? 25;
+  const defaultLimit = defaults.limit ?? 100;
   const maxLimit = defaults.maxLimit ?? 100;
 
   const parsePositiveInt = (value: unknown, fallback: number) => {
