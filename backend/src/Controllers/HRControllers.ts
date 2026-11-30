@@ -2,6 +2,7 @@ import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
 import { writeAuditLog } from "../utils/auditLog.js";
 import { getPagination, paginationMeta } from "../utils/pagination.js";
+import { claimHrLeaveDecision } from "../Services/LeaveApprovalService.js";
 
 //-----------------------------------------------------get Leave Requeste-----------------------------------------------------//
 
@@ -56,14 +57,11 @@ export const updateLeaveStatus = asyncHandler(async (req, res) => {
   }
 
   const globalStatus = hrStatus === "APPROVED" ? "APPROVED" : "REJECTED";
-  const claim = await prisma.leave.updateMany({
-    where: { id: leaveId, tenantId, status: "PENDING", managerStatus: "APPROVED" },
-    data: {
-      hrStatus,
-      hrId: employeeId ?? null,
-      status: globalStatus,
-      decisionAt: new Date(),
-    },
+  const claim = await claimHrLeaveDecision(prisma.leave, {
+    leaveId,
+    tenantId,
+    employeeId,
+    decision: hrStatus,
   });
   if (claim.count !== 1) {
     return res.status(409).json({ message: "Leave was already processed. Refresh and try again." });
