@@ -1,6 +1,7 @@
 import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
 import { writeAuditLog } from "../utils/auditLog.js";
+import { getPagination, paginationMeta } from "../utils/pagination.js";
 
 const getManagerDepartmentId = async (tenantId: string, employeeId: string) => {
     const manager = await prisma.employee.findFirst({
@@ -19,28 +20,22 @@ export const getManagerProjects = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const projects = await prisma.project.findMany({
-        where: {
-            tenantId,
-            managerId: employeeId,
-        },
-        include: {
-            members: {
-                select: {
-                    id: true,
-                    firstName: true,
-                    lastName: true,
-                    email: true,
-                    role: true
-                }
-            }
-        },
-        orderBy: {
-            createdAt: 'desc'
-        }
-    });
+    const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
+    const where = { tenantId, managerId: employeeId };
+    const [projects, total] = await prisma.$transaction([
+        prisma.project.findMany({
+            where, skip, take: limit,
+            include: {
+                members: {
+                    select: { id: true, firstName: true, lastName: true, email: true, role: true },
+                },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        }),
+        prisma.project.count({ where }),
+    ]);
 
-    res.status(200).json({ success: true, projects });
+    res.status(200).json({ success: true, projects, pagination: paginationMeta(page, limit, total) });
 });
 
 export const addProjectMember = asyncHandler(async (req, res) => {
@@ -272,29 +267,31 @@ export const getManagerLeaves = asyncHandler(async (req, res, next) => {
 
     const managerDepartmentId = await getManagerDepartmentId(tenantId, employeeId);
 
-    const leaves = await prisma.leave.findMany({
-        where: {
-            tenantId,
-            OR: [
-                { managerId: employeeId },
-                ...(managerDepartmentId ? [{ employee: { departmentId: managerDepartmentId } }] : []),
-            ],
-        },
-        orderBy: { appliedAt: 'desc' },
-        include: {
-            employee: {
-                select: {
-                    firstName: true,
-                    lastName: true,
-                    email: true,
-                    role: true,
-                    department: { select: { name: true } }
-                }
-            }
-        }
-    });
+    const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
+    const where = {
+        tenantId,
+        OR: [
+            { managerId: employeeId },
+            ...(managerDepartmentId ? [{ employee: { departmentId: managerDepartmentId } }] : []),
+        ],
+    };
+    const [leaves, total] = await prisma.$transaction([
+        prisma.leave.findMany({
+            where, skip, take: limit,
+            orderBy: [{ appliedAt: "desc" }, { id: "asc" }],
+            include: {
+                employee: {
+                    select: {
+                        firstName: true, lastName: true, email: true, role: true,
+                        department: { select: { name: true } },
+                    },
+                },
+            },
+        }),
+        prisma.leave.count({ where }),
+    ]);
 
-    res.status(200).json({ success: true, leaves });
+    res.status(200).json({ success: true, leaves, pagination: paginationMeta(page, limit, total) });
 });
 
 //-----------------------------------------------------Update Manager Leave Status-----------------------------------------------------//
@@ -379,38 +376,22 @@ export const getManagerTasks = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const tasks = await (prisma as any).task.findMany({
-        where: {
-            tenantId,
-            creatorId: employeeId
-        },
-        include: {
-            assignee: {
-                select: {
-                    id: true,
-                    firstName: true,
-                    lastName: true,
-                    email: true,
-                    role: true
-                }
+    const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
+    const where = { tenantId, creatorId: employeeId };
+    const [tasks, total] = await prisma.$transaction([
+        (prisma as any).task.findMany({
+            where, skip, take: limit,
+            include: {
+                assignee: { select: { id: true, firstName: true, lastName: true, email: true, role: true } },
+                project: { select: { id: true, name: true, client: true } },
+                _count: { select: { comments: true } },
             },
-            project: {
-                select: {
-                    id: true,
-                    name: true,
-                    client: true
-                }
-            },
-            _count: {
-                select: { comments: true }
-            }
-        },
-        orderBy: {
-            createdAt: 'desc'
-        }
-    } as any);
+            orderBy: [{ createdAt: "desc" }, { id: "asc" }],
+        }),
+        (prisma as any).task.count({ where }),
+    ]);
 
-    res.status(200).json({ success: true, tasks });
+    res.status(200).json({ success: true, tasks, pagination: paginationMeta(page, limit, total) });
 });
 
 //-----------------------------------------------------Get Project Members (for task assignee dropdown)-----------------------------------------------------//

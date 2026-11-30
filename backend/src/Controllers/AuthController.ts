@@ -147,7 +147,7 @@ export const employeeLogin = asyncHandler(async (req: Request, res: Response) =>
   });
 
   const { password: _employeePassword, setupToken: _setupToken, setupTokenExpiry: _setupTokenExpiry, ...safeEmployee } = employee;
-  res.json({ message: "Login successful", role: employee.role, employee: safeEmployee, token });
+  res.json({ message: "Login successful", role: employee.role, employee: { ...safeEmployee, salary: safeEmployee.salary == null ? null : Number(safeEmployee.salary) }, token });
 });
 
 
@@ -210,7 +210,7 @@ export const inviteHRManager = asyncHandler(async (req: Request, res: Response) 
     message: emailWarning ?? `${roleLabel} invited successfully. Invite email sent to ${email}.`,
     emailSent: !emailWarning,
     setupLink: emailWarning ? link : undefined,
-    employee: newEmployee,
+    employee: { ...newEmployee, salary: newEmployee.salary == null ? null : Number(newEmployee.salary) },
   });
 });
 
@@ -240,6 +240,11 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     if (!deptRecord) return res.status(404).json({ message: "Department not found" });
   }
 
+  const normalizedSalary = salary === undefined || salary === "" ? null : Number(salary);
+  if (normalizedSalary !== null && (!Number.isFinite(normalizedSalary) || normalizedSalary < 0 || normalizedSalary > 9999999999.99)) {
+    return res.status(400).json({ message: "Salary must be between 0 and 9,999,999,999.99" });
+  }
+
   const token = crypto.randomBytes(32).toString('hex');
 
   const employeeData = {
@@ -249,7 +254,7 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     role: 'EMPLOYEE' as const,
     tenantId,
     departmentId: deptRecord?.id,
-    salary: salary ? parseFloat(salary) : undefined,
+    salary: normalizedSalary === null ? undefined : String(normalizedSalary),
     setupToken: token,
     setupTokenExpiry: new Date(Date.now() + 1000 * 60 * 60 * 48),
     status: "ACTIVE" as const,
@@ -278,7 +283,7 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     message: emailWarning ?? `Employee invited successfully. Invite email sent to ${email}.`,
     emailSent: !emailWarning,
     setupLink: emailWarning ? link : undefined,
-    employee: newEmployee,
+    employee: { ...newEmployee, salary: newEmployee.salary == null ? null : Number(newEmployee.salary) },
   });
 });
 
@@ -302,7 +307,10 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
   const departmentRecord = await prisma.department.findFirst({ where: { id: departmentId, tenantId } });
   if (!departmentRecord) return res.status(404).json({ message: "Department not found or does not belong to your company" });
 
-  const numericSalary = parseFloat(salary);
+  const numericSalary = salary === undefined || salary === "" ? null : Number(salary);
+  if (numericSalary !== null && (!Number.isFinite(numericSalary) || numericSalary < 0 || numericSalary > 9999999999.99)) {
+    return res.status(400).json({ message: "Salary must be a non-negative number" });
+  }
   const token = crypto.randomBytes(32).toString("hex");
 
   const employeeData = {
@@ -310,7 +318,7 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
     lastName,
     email,
     role,
-    salary: numericSalary,
+    salary: numericSalary === null ? undefined : String(numericSalary),
     departmentId: departmentRecord.id,
     tenantId: tenant.id,
     setupToken: token,
@@ -341,7 +349,7 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
     message: emailWarning ?? "Employee added successfully and verification link sent.",
     emailSent: !emailWarning,
     setupLink: emailWarning ? link : undefined,
-    employee: newEmployee,
+    employee: { ...newEmployee, salary: newEmployee.salary == null ? null : Number(newEmployee.salary) },
   });
 });
 
@@ -404,7 +412,10 @@ export const getMe = asyncHandler(async (req: Request, res: Response) => {
 
   if (!user) return res.status(404).json({ message: "User not found" });
 
-  res.json({ success: true, user, role: userRole });
+  const responseUser = employeeId && user && "salary" in user
+    ? { ...user, salary: user.salary == null ? null : Number(user.salary) }
+    : user;
+  res.json({ success: true, user: responseUser, role: userRole });
 });
 
 
@@ -435,7 +446,10 @@ export const updateMe = asyncHandler(async (req: Request, res: Response) => {
     });
   }
 
-  res.json({ success: true, message: "Profile updated successfully", user: updatedUser });
+  const responseUser = employeeId && updatedUser && "salary" in updatedUser
+    ? { ...updatedUser, salary: updatedUser.salary == null ? null : Number(updatedUser.salary) }
+    : updatedUser;
+  res.json({ success: true, message: "Profile updated successfully", user: responseUser });
 });
 
 

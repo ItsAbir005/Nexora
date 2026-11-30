@@ -1,6 +1,9 @@
 import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
 import ApiError from "../utils/ApiError.js";
+import { listActiveTenantEmployees } from "../Services/EmployeeService.js";
+import { listTenantProjects } from "../Services/ProjectService.js";
+import { getPagination, paginationMeta } from "../utils/pagination.js";
 
 
 //-------------------------------------Add Department-----------------------------------//
@@ -59,28 +62,20 @@ export const getDepartment = asyncHandler(async (req, res, next) => {
 
 //--------------------------------------------------------Get Employee------------------------------------//
 
-export const getEmployee = asyncHandler(async (req, res, next) => {
+export const getEmployee = asyncHandler(async (req, res) => {
   const tenantId = req.tenantId;
+  if (!tenantId) return res.status(401).json({ message: "Unauthorized" });
 
-  const employee = await prisma.tenant.findUnique({
-    where: {
-      id: tenantId,
-    },
-    include: {
-      employees: {
-        where: {
-          status: "ACTIVE",
-        },
-        include: {
-          department: true, 
-        },
-      },
-    },
-  });
+  const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
+  const result = await listActiveTenantEmployees(tenantId, skip, limit);
 
   res.json({
     success: true,
-    employees: employee?.employees ?? [],
+    employees: result.employees.map((employee) => ({
+      ...employee,
+      salary: employee.salary == null ? null : Number(employee.salary),
+    })),
+    pagination: paginationMeta(page, limit, result.total),
   });
 });
 
@@ -92,7 +87,13 @@ export const updateEmployee = asyncHandler(async (req, res, next) => {
     const { salary, status } = req.body;
 
     const dataToUpdate: any = {};
-    if (salary !== undefined) dataToUpdate.salary = parseFloat(salary);
+    if (salary !== undefined) {
+        const normalizedSalary = Number(salary);
+        if (salary !== null && (!Number.isFinite(normalizedSalary) || normalizedSalary < 0 || normalizedSalary > 9999999999.99)) {
+            return res.status(400).json({ message: "Salary must be a non-negative number" });
+        }
+        dataToUpdate.salary = salary === null ? null : String(normalizedSalary);
+    }
     if (status !== undefined) dataToUpdate.status = status;
 
     const updatedEmployee = await prisma.employee.updateMany({
@@ -100,6 +101,7 @@ export const updateEmployee = asyncHandler(async (req, res, next) => {
         data: dataToUpdate
     });
 
+    if (updatedEmployee.count === 0) return res.status(404).json({ message: "Employee not found" });
     res.status(200).json({ success: true, updatedEmployee });
 });
 
@@ -167,24 +169,17 @@ export const addProject = asyncHandler(async (req, res, next) => {
 
 //-------------------------------------Get Projects-----------------------------------//
 
-export const getProject = asyncHandler(async (req, res, next) => {
+export const getProject = asyncHandler(async (req, res) => {
   const tenantId = req.tenantId;
+  if (!tenantId) return res.status(401).json({ message: "Unauthorized" });
 
-  const projects = await prisma.project.findMany({
-    where: { tenantId },
-    include: {
-      manager: {
-        select: { firstName: true, lastName: true, email: true }
-      },
-      members: {
-        select: { firstName: true, lastName: true, email: true }
-      },
-    }
-  });
+  const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
+  const result = await listTenantProjects(tenantId, skip, limit);
 
   res.status(200).json({
     success: true,
-    projects
+    projects: result.projects,
+    pagination: paginationMeta(page, limit, result.total),
   });
 });
 

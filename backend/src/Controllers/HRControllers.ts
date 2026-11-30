@@ -1,38 +1,38 @@
 import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
 import { writeAuditLog } from "../utils/auditLog.js";
+import { getPagination, paginationMeta } from "../utils/pagination.js";
 
 //-----------------------------------------------------get Leave Requeste-----------------------------------------------------//
 
 export const getHRLeaves = asyncHandler(async (req, res) => {
     const { tenantId } = req;
 
-    // HR sees ALL leave requests — they have full visibility regardless of manager status
-    const leave = await prisma.leave.findMany({
-        where: { tenantId },
-        orderBy: { appliedAt: 'desc' },
-        include: {
-            employee: {
-                select: {
-                    firstName: true,
-                    lastName: true,
-                    email: true,
-                    role: true,
-                    department: { select: { name: true } }
-                }
+    if (!tenantId) return res.status(401).json({ message: "Unauthorized" });
+    const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
+    const where = { tenantId };
+
+    const [leave, total] = await prisma.$transaction([
+        prisma.leave.findMany({
+            where, skip, take: limit,
+            orderBy: [{ appliedAt: "desc" }, { id: "asc" }],
+            include: {
+                employee: {
+                    select: {
+                        firstName: true, lastName: true, email: true, role: true,
+                        department: { select: { name: true } },
+                    },
+                },
+                manager: { select: { firstName: true, lastName: true } },
             },
-            manager: {
-                select: {
-                    firstName: true,
-                    lastName: true
-                }
-            }
-        }
-    });
+        }),
+        prisma.leave.count({ where }),
+    ]);
 
     res.status(200).json({
         success: true,
-        leave
+        leave,
+        pagination: paginationMeta(page, limit, total),
     });
 });
 

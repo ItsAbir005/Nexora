@@ -88,7 +88,7 @@ model Employee {
   setupTokenExpiry  DateTime?
 
   // Employment
-  salary            Float?
+  salary            Decimal?  @db.Decimal(12, 2)
   dateOfJoining     DateTime?
   employmentType    EmploymentType   @default(FULL_TIME)
   status            EmploymentStatus @default(ACTIVE)
@@ -124,6 +124,8 @@ model Employee {
 
   // Comments
   comments           TaskComment[] @relation("CommentAuthor")
+
+  @@index([tenantId, status, createdAt])
 }
 
 
@@ -158,6 +160,7 @@ model Project {
   tasks       Task[]
 
   @@index([delayHandledAt, deadline])
+  @@index([tenantId, createdAt])
 }
 
 
@@ -174,6 +177,8 @@ model Department {
 
   tenant    Tenant   @relation(fields: [tenantId], references: [id])
   employees Employee[]
+
+  @@index([tenantId, name])
 }
 
 
@@ -211,6 +216,8 @@ model Leave {
   hr            Employee?   @relation("LeaveHR", fields: [hrId], references: [id])
 
   @@index([escalatedAt, status])
+  @@index([tenantId, appliedAt])
+  @@index([tenantId, employeeId, appliedAt])
 }
 
 
@@ -242,6 +249,8 @@ model Task {
   comments      TaskComment[]
 
   @@index([notifiedAt, dueDate])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, assigneeId, status])
 }
 
 // ========================
@@ -276,6 +285,8 @@ model Notification {
   createdAt DateTime @default(now())
 
   user      Employee? @relation(fields: [userId], references: [id])
+
+  @@index([tenantId, userId, read, createdAt])
   tenant    Tenant?   @relation(fields: [tenantId], references: [id])
 }
 
