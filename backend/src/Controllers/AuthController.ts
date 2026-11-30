@@ -210,7 +210,7 @@ export const inviteHRManager = asyncHandler(async (req: Request, res: Response) 
     message: emailWarning ?? `${roleLabel} invited successfully. Invite email sent to ${email}.`,
     emailSent: !emailWarning,
     setupLink: emailWarning ? link : undefined,
-    employee: newEmployee,
+    employee: { ...newEmployee, salary: newEmployee.salary == null ? null : Number(newEmployee.salary) },
   });
 });
 
@@ -302,7 +302,10 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
   const departmentRecord = await prisma.department.findFirst({ where: { id: departmentId, tenantId } });
   if (!departmentRecord) return res.status(404).json({ message: "Department not found or does not belong to your company" });
 
-  const numericSalary = parseFloat(salary);
+  const numericSalary = salary === undefined || salary === "" ? null : Number(salary);
+  if (numericSalary !== null && (!Number.isFinite(numericSalary) || numericSalary < 0)) {
+    return res.status(400).json({ message: "Salary must be a non-negative number" });
+  }
   const token = crypto.randomBytes(32).toString("hex");
 
   const employeeData = {
@@ -310,7 +313,7 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
     lastName,
     email,
     role,
-    salary: numericSalary,
+    salary: numericSalary === null ? undefined : String(numericSalary),
     departmentId: departmentRecord.id,
     tenantId: tenant.id,
     setupToken: token,
