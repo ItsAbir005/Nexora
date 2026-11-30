@@ -1,34 +1,79 @@
 import cron from 'node-cron';
 import prisma from '../utils/client.js';
+import { withTenantContext } from '../utils/tenantContext.js';
 import { emitEvent } from './engine.js';
 
 const EVENT_LOG_RETENTION_DAYS = 90;
 
+type TenantEvent = { type: string; payload: any; tenantId: string };
+
+async function collectTenantEvents(
+  tenantId: string,
+  collect: (tx: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<TenantEvent[]>,
+) {
+  return withTenantContext(prisma, tenantId, collect);
+}
+
+async function processTenantBatch(
+  tenantId: string,
+  collect: (tx: any) => Promise<TenantEvent[]>,
+) {
+  try {
+    // Claim records atomically inside the tenant transaction. Emit only after
+    // commit so downstream work never observes an uncommitted claim.
+    const events = await collectTenantEvents(tenantId, collect);
+    for (const event of events) {
+      await emitEvent(event.type, event.payload, event.tenantId);
+    }
+  } catch (err) {
+    console.error(`Cron Error (tenant ${tenantId}):`, err);
+  }
+}
+
+async function forEachTenant(
+  collect: (tx: any, tenantId: string) => Promise<TenantEvent[]>,
+) {
+  // Tenant is the tenant registry, not tenant-owned application data. This
+  // system-level enumeration must remain available to the scheduler.
+  const tenants = await prisma.tenant.findMany({ select: { id: true } });
+  for (const tenant of tenants) {
+    await processTenantBatch(tenant.id, (tx) => collect(tx, tenant.id));
+  }
+}
+
 export const startCronJobs = () => {
   console.log("🚀 Starting Automation Cron Jobs");
 
-  // Claim each record atomically before emitting, so overlapping cron runs
-  // cannot produce duplicate notifications for the same lifecycle event.
   cron.schedule("*/10 * * * *", async () => {
     try {
       const now = new Date();
-      const overdueTasks = await prisma.task.findMany({
-        where: {
-          dueDate: { lt: now },
-          status: { not: "COMPLETED" },
-          notifiedAt: null,
-        }
-      });
-
-      for (const task of overdueTasks) {
-        const claim = await prisma.task.updateMany({
-          where: { id: task.id, notifiedAt: null, status: { not: "COMPLETED" } },
-          data: { notifiedAt: now },
+      await forEachTenant(async (tx, tenantId) => {
+        const overdueTasks = await tx.task.findMany({
+          where: {
+            tenantId,
+            dueDate: { lt: now },
+            status: { not: "COMPLETED" },
+            notifiedAt: null,
+          },
         });
-        if (claim.count === 1) {
-          await emitEvent("TASK_OVERDUE", task, task.tenantId);
+
+        const events: TenantEvent[] = [];
+        for (const task of overdueTasks) {
+          const claim = await tx.task.updateMany({
+            where: {
+              id: task.id,
+              tenantId,
+              notifiedAt: null,
+              status: { not: "COMPLETED" },
+            },
+            data: { notifiedAt: now },
+          });
+          if (claim.count === 1) {
+            events.push({ type: "TASK_OVERDUE", payload: task, tenantId });
+          }
         }
-      }
+        return events;
+      });
     } catch (err) {
       console.error("Cron Error (Task Overdue):", err);
     }
@@ -37,25 +82,26 @@ export const startCronJobs = () => {
   cron.schedule("0 * * * *", async () => {
     try {
       const now = new Date();
-      const leaves = await prisma.leave.findMany({
-        where: {
-          status: "PENDING",
-          escalatedAt: null,
-        }
-      });
+      await forEachTenant(async (tx, tenantId) => {
+        const leaves = await tx.leave.findMany({
+          where: { tenantId, status: "PENDING", escalatedAt: null },
+        });
 
-      for (const leave of leaves) {
-        const days = (leave.endDate.getTime() - leave.startDate.getTime()) / (1000 * 3600 * 24);
-        if (days > 3) {
-          const claim = await prisma.leave.updateMany({
-            where: { id: leave.id, escalatedAt: null, status: "PENDING" },
+        const events: TenantEvent[] = [];
+        for (const leave of leaves) {
+          const days = (leave.endDate.getTime() - leave.startDate.getTime()) / (1000 * 3600 * 24);
+          if (days <= 3) continue;
+
+          const claim = await tx.leave.updateMany({
+            where: { id: leave.id, tenantId, escalatedAt: null, status: "PENDING" },
             data: { escalatedAt: now },
           });
           if (claim.count === 1) {
-            await emitEvent("LEAVE_LONG_DURATION", leave, leave.tenantId);
+            events.push({ type: "LEAVE_LONG_DURATION", payload: leave, tenantId });
           }
         }
-      }
+        return events;
+      });
     } catch (err) {
       console.error("Cron Error (Leave Escalation):", err);
     }
@@ -64,29 +110,40 @@ export const startCronJobs = () => {
   cron.schedule("0 * * * *", async () => {
     try {
       const now = new Date();
-      const projects = await prisma.project.findMany({
-        where: {
-          deadline: { lt: now },
-          status: { not: "COMPLETED" },
-          delayHandledAt: null,
-        }
-      });
-
-      for (const project of projects) {
-        const claim = await prisma.project.updateMany({
-          where: { id: project.id, delayHandledAt: null, status: { not: "COMPLETED" } },
-          data: { delayHandledAt: now },
+      await forEachTenant(async (tx, tenantId) => {
+        const projects = await tx.project.findMany({
+          where: {
+            tenantId,
+            deadline: { lt: now },
+            status: { not: "COMPLETED" },
+            delayHandledAt: null,
+          },
         });
-        if (claim.count === 1) {
-          await emitEvent("PROJECT_DELAYED", project, project.tenantId);
+
+        const events: TenantEvent[] = [];
+        for (const project of projects) {
+          const claim = await tx.project.updateMany({
+            where: {
+              id: project.id,
+              tenantId,
+              delayHandledAt: null,
+              status: { not: "COMPLETED" },
+            },
+            data: { delayHandledAt: now },
+          });
+          if (claim.count === 1) {
+            events.push({ type: "PROJECT_DELAYED", payload: project, tenantId });
+          }
         }
-      }
+        return events;
+      });
     } catch (err) {
       console.error("Cron Error (Project Delay):", err);
     }
   });
 
-  // Keep workflow history bounded; retain the most recent 90 days.
+  // EventLog is an explicitly system-scoped table; this retention task is not
+  // run under a tenant context and needs a narrowly privileged service role.
   cron.schedule("17 3 * * *", async () => {
     try {
       const cutoff = new Date(Date.now() - EVENT_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
