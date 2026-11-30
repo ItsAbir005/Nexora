@@ -1,6 +1,7 @@
 import cron from 'node-cron';
 import prisma from '../utils/client.js';
 import { withTenantContext } from '../utils/tenantContext.js';
+import type { Prisma } from '@prisma/client';
 import { emitEvent } from './engine.js';
 
 const EVENT_LOG_RETENTION_DAYS = 90;
@@ -9,14 +10,14 @@ type TenantEvent = { type: string; payload: any; tenantId: string };
 
 async function collectTenantEvents(
   tenantId: string,
-  collect: (tx: Parameters<Parameters<typeof withTenantContext>[2]>[0]) => Promise<TenantEvent[]>,
+  collect: (tx: Prisma.TransactionClient) => Promise<TenantEvent[]>,
 ) {
   return withTenantContext(prisma, tenantId, collect);
 }
 
 async function processTenantBatch(
   tenantId: string,
-  collect: (tx: any) => Promise<TenantEvent[]>,
+  collect: (tx: Prisma.TransactionClient) => Promise<TenantEvent[]>,
 ) {
   try {
     // Claim records atomically inside the tenant transaction. Emit only after
@@ -31,7 +32,7 @@ async function processTenantBatch(
 }
 
 async function forEachTenant(
-  collect: (tx: any, tenantId: string) => Promise<TenantEvent[]>,
+  collect: (tx: Prisma.TransactionClient, tenantId: string) => Promise<TenantEvent[]>,
 ) {
   // Tenant is the tenant registry, not tenant-owned application data. This
   // system-level enumeration must remain available to the scheduler.
