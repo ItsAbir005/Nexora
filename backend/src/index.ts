@@ -19,6 +19,7 @@ import { SocketAuth } from './middlewares/SocketAuth.js';
 import errorMiddleware from './middlewares/errorMiddleware.js';
 import config from './config/config.js';
 import prisma from './utils/client.js';
+import { withTenantContext } from './utils/tenantContext.js';
 import { Request, Response, NextFunction } from 'express';
 import { Socket } from 'socket.io';
 
@@ -154,16 +155,18 @@ io.on('connection', (socket: Socket) => {
         return;
       }
 
-      const room = await prisma.room.findFirst({
-        where: {
-          id: roomId,
-          project: {
-            tenantId: user.tenantId,
-            ...employeeAccess,
+      const room = await withTenantContext(prisma, user.tenantId, (tx) =>
+        tx.room.findFirst({
+          where: {
+            id: roomId,
+            project: {
+              tenantId: user.tenantId,
+              ...employeeAccess,
+            },
           },
-        },
-        select: { id: true },
-      });
+          select: { id: true },
+        }),
+      );
 
       if (!room) {
         reply({ ok: false, message: 'Room not found or access denied' });
