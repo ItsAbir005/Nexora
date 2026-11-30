@@ -19,22 +19,26 @@ type LeaveState = {
 
 const makeLeaveDelegate = (state: LeaveState): LeaveUpdateDelegate => ({
   async updateMany({ where, data }) {
+    const filters = where as unknown as {
+      id?: string;
+      tenantId?: string;
+      status?: string;
+      managerStatus?: string;
+      OR?: Array<{ managerId?: string; employee?: { departmentId?: string } }>;
+    };
     const matches =
-      where.id === state.id &&
-      where.tenantId === state.tenantId &&
-      (!where.status || where.status === state.status) &&
-      (!where.managerStatus || where.managerStatus === state.managerStatus);
+      filters.id === state.id &&
+      filters.tenantId === state.tenantId &&
+      (!filters.status || filters.status === state.status) &&
+      (!filters.managerStatus || filters.managerStatus === state.managerStatus);
 
     if (!matches) return { count: 0 };
 
-    const hasManagerAccess = Array.isArray(where.OR)
-      ? where.OR.some((condition) => {
-          if ("managerId" in condition) return condition.managerId === state.managerId;
-          if ("employee" in condition) {
-            return condition.employee?.departmentId === state.departmentId;
-          }
-          return false;
-        })
+    const hasManagerAccess = Array.isArray(filters.OR)
+      ? filters.OR.some((condition) =>
+          condition.managerId === state.managerId ||
+          condition.employee?.departmentId === state.departmentId
+        )
       : true;
 
     if (!hasManagerAccess) return { count: 0 };
