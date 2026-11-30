@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 export type LeaveUpdateDelegate = {
   updateMany(args: {
     where: Prisma.LeaveWhereInput;
-    data: Prisma.LeaveUpdateManyMutationInput;
+    data: Prisma.LeaveUncheckedUpdateManyInput;
   }): Promise<{ count: number }>;
 };
 
