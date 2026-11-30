@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { getPagination, paginationMeta } from "../src/utils/pagination.js";
 
 test("pagination applies defaults and calculates the offset", () => {
-  assert.deepEqual(getPagination({}), { page: 1, limit: 25, skip: 0 });
+  assert.deepEqual(getPagination({}), { page: 1, limit: 100, skip: 0 });
   assert.deepEqual(getPagination({ page: "3", limit: "20" }), {
     page: 3,
     limit: 20,
