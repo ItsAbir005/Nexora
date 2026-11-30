@@ -1,4 +1,6 @@
 import prisma from '../utils/client.js';
+import { withTenantContext } from '../utils/tenantContext.js';
+import type { Prisma } from '@prisma/client';
 import { Server } from 'socket.io';
 import { NotificationType } from '@prisma/client';
 
@@ -8,115 +10,117 @@ export const initWorkflowEngine = (socketServer: Server) => {
   io = socketServer;
 };
 
-export async function emitEvent(type: string, payload: any, tenantId: string) {
-  try {
-    await prisma.eventLog.create({
-      data: { type, payload }
-    });
-    await processRules(type, payload, tenantId);
-  } catch (error) {
-    console.error(`Workflow Engine Error [emitEvent:${type}]:`, error);
-  }
-}
+type OutboundNotification = {
+  userId: string;
+  payload: {
+    type: string;
+    title: string;
+    message: string;
+  };
+};
 
-async function processRules(eventType: string, payload: any, tenantId: string) {
-  // Find all active rules for this tenant and trigger
-  const rules = await prisma.automationRule.findMany({
-    where: { trigger: eventType, isActive: true, tenantId }
+async function processRules(
+  tx: Prisma.TransactionClient,
+  eventType: string,
+  payload: any,
+  tenantId: string,
+  outbound: OutboundNotification[],
+) {
+  const rules = await tx.automationRule.findMany({
+    where: { trigger: eventType, isActive: true, tenantId },
   });
 
   for (const rule of rules) {
-    await executeAction(rule, payload);
-  }
-}
-
-async function executeAction(rule: any, payload: any) {
-  switch (rule.action) {
-    case "NOTIFY_MANAGER":
-      return notifyManager(payload);
-    case "ESCALATE_HR":
-      return escalateToHR(payload);
-    case "CREATE_MEETING":
-      return createMeetingRoom(payload);
-    default:
-      console.warn(`[Workflow Engine] Unknown action: ${rule.action}`);
-  }
-}
-
-async function notifyManager(task: any) {
-  if (!task.creatorId) return;
-
-  const managerId = task.creatorId;
-
-  await prisma.notification.create({
-    data: {
-      userId: managerId,
-      type: NotificationType.TASK_OVERDUE,
-      title: "Task Overdue",
-      message: `Task "${task.title}" is overdue.`
-    }
-  });
-
-  if (io) {
-    io.to(managerId).emit("notification", {
-      type: "TASK_OVERDUE",
-      title: "Task Overdue",
-      message: `Task "${task.title}" is overdue.`
-    });
-  }
-}
-
-
-async function escalateToHR(leave: any) {
-  // Find HR for the tenant
-  const hrUsers = await prisma.employee.findMany({
-    where: { tenantId: leave.tenantId, role: "HR" }
-  });
-
-  for (const hr of hrUsers) {
-    await prisma.notification.create({
-      data: {
-        userId: hr.id,
-        type: NotificationType.LEAVE_ESCALATION,
-        title: "Leave Escalation",
-        message: "A leave request exceeds 3 days and requires immediate HR approval."
+    switch (rule.action) {
+      case "NOTIFY_MANAGER": {
+        if (!payload.creatorId) break;
+        const notification = {
+          type: "TASK_OVERDUE",
+          title: "Task Overdue",
+          message: `Task "${payload.title}" is overdue.`,
+        };
+        await tx.notification.create({
+          data: {
+            tenantId,
+            userId: payload.creatorId,
+            type: NotificationType.TASK_OVERDUE,
+            title: notification.title,
+            message: notification.message,
+          },
+        });
+        outbound.push({ userId: payload.creatorId, payload: notification });
+        break;
       }
-    });
-
-    if (io) {
-      io.to(hr.id).emit("notification", {
-        type: "LEAVE_ESCALATION",
-        title: "Leave Escalation",
-        message: "A leave request exceeds 3 days and requires immediate HR approval."
-      });
+      case "ESCALATE_HR": {
+        const hrUsers = await tx.employee.findMany({
+          where: { tenantId, role: "HR" },
+          select: { id: true },
+        });
+        for (const hr of hrUsers) {
+          const notification = {
+            type: "LEAVE_ESCALATION",
+            title: "Leave Escalation",
+            message: "A leave request exceeds 3 days and requires immediate HR approval.",
+          };
+          await tx.notification.create({
+            data: {
+              tenantId,
+              userId: hr.id,
+              type: NotificationType.LEAVE_ESCALATION,
+              title: notification.title,
+              message: notification.message,
+            },
+          });
+          outbound.push({ userId: hr.id, payload: notification });
+        }
+        break;
+      }
+      case "CREATE_MEETING": {
+        const room = await tx.room.create({
+          data: {
+            projectId: payload.id,
+            name: `${payload.name} - Emergency Sync`,
+          },
+        });
+        const notification = {
+          type: "MEETING_CREATED",
+          title: "Urgent Meeting Room Created",
+          message: `Project delayed. Join meeting room now. Room: ${room.name}`,
+        };
+        await tx.notification.create({
+          data: {
+            tenantId,
+            userId: payload.managerId,
+            type: NotificationType.MEETING_CREATED,
+            title: notification.title,
+            message: notification.message,
+          },
+        });
+        outbound.push({ userId: payload.managerId, payload: notification });
+        break;
+      }
+      default:
+        console.warn(`[Workflow Engine] Unknown action: ${rule.action}`);
     }
   }
 }
 
+export async function emitEvent(type: string, payload: any, tenantId: string) {
+  try {
+    // EventLog is intentionally system-scoped; all tenant-owned rule,
+    // notification, employee, and room access happens in the scoped tx below.
+    await prisma.eventLog.create({ data: { type, payload } });
 
-async function createMeetingRoom(project: any) {
-  const room = await prisma.room.create({
-    data: {
-      projectId: project.id,
-      name: `${project.name} - Emergency Sync`
-    }
-  });
-
-  // Notify manager that room has been created
-  await prisma.notification.create({
-    data: {
-      userId: project.managerId,
-      type: NotificationType.MEETING_CREATED,
-      title: "Urgent Meeting Room Created",
-      message: `Project delayed. Join meeting room now. Room: ${room.name}`
-    }
-  });
-
-  if (io) {
-    io.to(project.managerId).emit("notification", {
-      type: "MEETING_CREATED",
-      title: "Urgent Meeting Room Created",
-      message: `Project delayed. Join meeting room now. Room: ${room.name}`
+    const outbound: OutboundNotification[] = [];
+    await withTenantContext(prisma, tenantId, async (tx) => {
+      await processRules(tx, type, payload, tenantId, outbound);
     });
+
+    // Publish only after the database transaction commits.
+    for (const notification of outbound) {
+      io?.to(notification.userId).emit("notification", notification.payload);
+    }
+  } catch (error) {
+    console.error(`Workflow Engine Error [emitEvent:${type}]:`, error);
   }
 }

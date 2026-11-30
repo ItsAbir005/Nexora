@@ -32,11 +32,15 @@ export const AuthenticateMiddleware = async (req: Request, res: Response, next: 
     }
 
     const { default: prisma } = await import("../utils/client.js");
+    const { withTenantContext } = await import("../utils/tenantContext.js");
+
     if (decoded.employeeId) {
-      const employee = await prisma.employee.findFirst({
-        where: { id: decoded.employeeId, tenantId: decoded.tenantId },
-        select: { id: true, role: true, status: true },
-      });
+      const employee = await withTenantContext(prisma, decoded.tenantId!, (tx) =>
+        tx.employee.findFirst({
+          where: { id: decoded.employeeId!, tenantId: decoded.tenantId! },
+          select: { id: true, role: true, status: true },
+        }),
+      );
       if (
         !employee ||
         employee.role !== decoded.role ||
