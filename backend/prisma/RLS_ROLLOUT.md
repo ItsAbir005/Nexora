@@ -1,0 +1,53 @@
+# PostgreSQL Row-Level Security rollout
+
+## Transaction-scoped tenant context
+
+The backend now has `src/utils/tenantContext.ts`, which initializes
+`app.tenant_id` with PostgreSQL `set_config(..., true)` inside an interactive
+Prisma transaction. The transaction-local flag is essential: a session-level
+setting can survive connection reuse and expose one tenant's context to another
+request on a pooled connection.
+
+Use the helper as follows:
+
+```ts
+const rows = await withTenantContext(prisma, req.tenantId, (tx) =>
+  tx.project.findMany({ where: { tenantId: req.tenantId } }),
+);
+```
+
+All database operations that rely on RLS must use the supplied `tx` client.
+Calling the global Prisma client from inside the callback runs outside the
+transaction and therefore outside its tenant context.
+
+## Tables to protect
+
+Tenant-owned tables include `Employee`, `Department`, `Project`, `Leave`,
+`Task`, `InviteToken`, `AutomationRule`, `Notification`, and `AuditLog`.
+Dependent tables such as `TaskComment` and `Room` need policies based on
+their parent task/project tenant. `Tenant` itself needs a distinct policy for
+tenant-admin access. `EventLog` is a system workflow log and needs a deliberate
+service-role policy rather than a blanket tenant policy.
+
+## Activation gate
+
+RLS is intentionally not enabled by this change. Existing application queries
+currently use the global Prisma client and are not all enclosed in
+`withTenantContext`; enabling FORCE ROW LEVEL SECURITY before those call sites
+are migrated would cause legitimate application requests and scheduled jobs to
+fail. Before enabling policies:
+
+1. Migrate every tenant-scoped HTTP handler, socket operation, and background
+   worker to use a transaction-scoped client.
+2. Give background jobs an explicit tenant context per job; do not infer it
+   from a previously used connection.
+3. Run cross-tenant allow/deny tests against PostgreSQL using the same
+   non-owner role used by the application.
+4. Verify the runtime database role does not have BYPASSRLS and is not a
+   superuser. Table owners normally bypass RLS unless FORCE ROW LEVEL SECURITY
+   is enabled.
+5. Apply policies in a separately reviewed migration and verify rollback
+   procedures before production rollout.
+
+This staged approach avoids shipping policies that look secure but are not
+actually enforced, or breaking production traffic by enabling them too early.
