@@ -1,13 +1,14 @@
 import prisma from "../utils/client.js";
+import { withTenantContext } from "../utils/tenantContext.js";
 
 export const listTenantProjects = async (
   tenantId: string,
   skip: number,
   take: number,
-) => {
+) => withTenantContext(prisma, tenantId, async (tx) => {
   const where = { tenantId };
-  const [projects, total] = await prisma.$transaction([
-    prisma.project.findMany({
+  const [projects, total] = await Promise.all([
+    tx.project.findMany({
       where,
       skip,
       take,
@@ -17,7 +18,7 @@ export const listTenantProjects = async (
         members: { select: { firstName: true, lastName: true, email: true } },
       },
     }),
-    prisma.project.count({ where }),
+    tx.project.count({ where }),
   ]);
   return { projects, total };
-};
+});
