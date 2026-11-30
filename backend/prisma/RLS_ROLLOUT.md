@@ -37,16 +37,20 @@ currently use the global Prisma client and are not all enclosed in
 are migrated would cause legitimate application requests and scheduled jobs to
 fail. Before enabling policies:
 
-1. Migrate every tenant-scoped HTTP handler, socket operation, and background
-   worker to use a transaction-scoped client.
-2. Give background jobs an explicit tenant context per job; do not infer it
-   from a previously used connection.
-3. Run cross-tenant allow/deny tests against PostgreSQL using the same
-   non-owner role used by the application.
-4. Verify the runtime database role does not have BYPASSRLS and is not a
+1. Migrate every tenant-scoped HTTP handler, socket operation, and request
+   middleware lookup to use a transaction-scoped client.
+2. The scheduled task/leave/project scans and workflow rule actions now use
+   `withTenantContext` per tenant. The scheduler still enumerates the `Tenant`
+   registry globally, so that operation needs an explicitly privileged,
+   narrowly scoped system path or a dedicated scheduler role.
+3. `EventLog` remains system-scoped: workflow event writes and retention cleanup
+   run outside tenant context. Keep it inaccessible to ordinary tenant queries.
+4. Run cross-tenant allow/deny tests against PostgreSQL using the same
+   non-owner role used by the application, including scheduler and socket paths.
+5. Verify the runtime database role does not have BYPASSRLS and is not a
    superuser. Table owners normally bypass RLS unless FORCE ROW LEVEL SECURITY
    is enabled.
-5. Apply policies in a separately reviewed migration and verify rollback
+6. Apply policies in a separately reviewed migration and verify rollback
    procedures before production rollout.
 
 This staged approach avoids shipping policies that look secure but are not
