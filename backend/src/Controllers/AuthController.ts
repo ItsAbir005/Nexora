@@ -147,7 +147,7 @@ export const employeeLogin = asyncHandler(async (req: Request, res: Response) =>
   });
 
   const { password: _employeePassword, setupToken: _setupToken, setupTokenExpiry: _setupTokenExpiry, ...safeEmployee } = employee;
-  res.json({ message: "Login successful", role: employee.role, employee: safeEmployee, token });
+  res.json({ message: "Login successful", role: employee.role, employee: { ...safeEmployee, salary: safeEmployee.salary == null ? null : Number(safeEmployee.salary) }, token });
 });
 
 
@@ -407,7 +407,10 @@ export const getMe = asyncHandler(async (req: Request, res: Response) => {
 
   if (!user) return res.status(404).json({ message: "User not found" });
 
-  res.json({ success: true, user, role: userRole });
+  const responseUser = employeeId && user && "salary" in user
+    ? { ...user, salary: user.salary == null ? null : Number(user.salary) }
+    : user;
+  res.json({ success: true, user: responseUser, role: userRole });
 });
 
 
@@ -438,7 +441,10 @@ export const updateMe = asyncHandler(async (req: Request, res: Response) => {
     });
   }
 
-  res.json({ success: true, message: "Profile updated successfully", user: updatedUser });
+  const responseUser = employeeId && updatedUser && "salary" in updatedUser
+    ? { ...updatedUser, salary: updatedUser.salary == null ? null : Number(updatedUser.salary) }
+    : updatedUser;
+  res.json({ success: true, message: "Profile updated successfully", user: responseUser });
 });
 
 
