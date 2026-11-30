@@ -89,7 +89,7 @@ export const updateEmployee = asyncHandler(async (req, res, next) => {
     const dataToUpdate: any = {};
     if (salary !== undefined) {
         const normalizedSalary = Number(salary);
-        if (salary !== null && (!Number.isFinite(normalizedSalary) || normalizedSalary < 0)) {
+        if (salary !== null && (!Number.isFinite(normalizedSalary) || normalizedSalary < 0 || normalizedSalary > 9999999999.99)) {
             return res.status(400).json({ message: "Salary must be a non-negative number" });
         }
         dataToUpdate.salary = salary === null ? null : String(normalizedSalary);
