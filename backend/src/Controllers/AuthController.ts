@@ -249,7 +249,7 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     role: 'EMPLOYEE' as const,
     tenantId,
     departmentId: deptRecord?.id,
-    salary: salary ? parseFloat(salary) : undefined,
+    salary: salary !== undefined && salary !== "" ? String(salary) : undefined,
     setupToken: token,
     setupTokenExpiry: new Date(Date.now() + 1000 * 60 * 60 * 48),
     status: "ACTIVE" as const,
