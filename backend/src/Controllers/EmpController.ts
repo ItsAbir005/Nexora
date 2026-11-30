@@ -1,6 +1,7 @@
 import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
 import { writeAuditLog } from "../utils/auditLog.js";
+import { getPagination, paginationMeta } from "../utils/pagination.js";
 
 export const getEmpProjects = asyncHandler(async (req, res, next) => {
     const { tenantId, employeeId } = req;
@@ -123,38 +124,25 @@ export const getLeaves = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const leave = await prisma.employee.findFirst({
-        where: { id: employeeId, tenantId },
-        select: {
-            leaves:{
-                select: {
-                    id: true,
-                    type: true,
-                    startDate: true,
-                    endDate: true,
-                    reason: true,
-                    appliedAt: true,
-                    managerStatus: true,
-                    hrStatus: true,
-                    status: true,
-                        hr: {
-                            select: {
-                                firstName: true,
-                                lastName: true
-                            }
-                        },
-                        manager: {
-                            select: {
-                                firstName: true,
-                                lastName: true
-                            }
-                        }
-                }
-            }
-        }
-    })
+    const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
+    const where = { tenantId, employeeId };
+    const [leaves, total] = await prisma.$transaction([
+        prisma.leave.findMany({
+            where,
+            skip,
+            take: limit,
+            orderBy: [{ appliedAt: "desc" }, { id: "asc" }],
+            select: {
+                id: true, type: true, startDate: true, endDate: true, reason: true,
+                appliedAt: true, managerStatus: true, hrStatus: true, status: true,
+                hr: { select: { firstName: true, lastName: true } },
+                manager: { select: { firstName: true, lastName: true } },
+            },
+        }),
+        prisma.leave.count({ where }),
+    ]);
 
-    return res.status(200).json({ leaves: leave?.leaves || [] });
+    return res.status(200).json({ leaves, pagination: paginationMeta(page, limit, total) });
 });
 
 //---------------------------------------Get Employee Tasks---------------------------------------//
