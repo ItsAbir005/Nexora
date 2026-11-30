@@ -240,6 +240,11 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     if (!deptRecord) return res.status(404).json({ message: "Department not found" });
   }
 
+  const normalizedSalary = salary === undefined || salary === "" ? null : Number(salary);
+  if (normalizedSalary !== null && (!Number.isFinite(normalizedSalary) || normalizedSalary < 0 || normalizedSalary > 9999999999.99)) {
+    return res.status(400).json({ message: "Salary must be between 0 and 9,999,999,999.99" });
+  }
+
   const token = crypto.randomBytes(32).toString('hex');
 
   const employeeData = {
@@ -249,7 +254,7 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     role: 'EMPLOYEE' as const,
     tenantId,
     departmentId: deptRecord?.id,
-    salary: salary !== undefined && salary !== "" ? String(salary) : undefined,
+    salary: normalizedSalary === null ? undefined : String(normalizedSalary),
     setupToken: token,
     setupTokenExpiry: new Date(Date.now() + 1000 * 60 * 60 * 48),
     status: "ACTIVE" as const,
@@ -303,7 +308,7 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
   if (!departmentRecord) return res.status(404).json({ message: "Department not found or does not belong to your company" });
 
   const numericSalary = salary === undefined || salary === "" ? null : Number(salary);
-  if (numericSalary !== null && (!Number.isFinite(numericSalary) || numericSalary < 0)) {
+  if (numericSalary !== null && (!Number.isFinite(numericSalary) || numericSalary < 0 || numericSalary > 9999999999.99)) {
     return res.status(400).json({ message: "Salary must be a non-negative number" });
   }
   const token = crypto.randomBytes(32).toString("hex");
