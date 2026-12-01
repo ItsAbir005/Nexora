@@ -1,5 +1,6 @@
 import type { Request } from "express";
 import prisma from "./client.js";
+import { withTenantContext } from "./tenantContext.js";
 
 type AuditInput = {
   action: string;
@@ -12,7 +13,7 @@ export const writeAuditLog = async (req: Request, input: AuditInput) => {
   const tenantId = (req as any).tenantId as string | undefined;
   if (!tenantId) return;
 
-  await prisma.auditLog.create({
+  await withTenantContext(prisma, tenantId, (tx) => tx.auditLog.create({
     data: {
       tenantId,
       actorId: (req as any).employeeId ?? tenantId,
@@ -24,5 +25,5 @@ export const writeAuditLog = async (req: Request, input: AuditInput) => {
       ipAddress: req.ip,
       userAgent: req.get("user-agent")?.slice(0, 500),
     },
-  });
+  }));
 };
