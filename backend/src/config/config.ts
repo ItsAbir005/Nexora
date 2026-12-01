@@ -20,6 +20,10 @@ const config = {
     },
     db: {
         url: process.env.DATABASE_URL,
+        systemUrl: process.env.SYSTEM_DATABASE_URL,
+    },
+    rls: {
+        enforced: process.env.RLS_ENFORCED === 'true',
     },
     email: {
         user: process.env.EMAIL_USER,

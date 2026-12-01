@@ -1,4 +1,4 @@
-import prisma from '../utils/client.js';
+import prisma, { systemPrisma } from '../utils/client.js';
 import { withTenantContext } from '../utils/tenantContext.js';
 import type { Prisma } from '@prisma/client';
 import { Server } from 'socket.io';
@@ -109,7 +109,7 @@ export async function emitEvent(type: string, payload: any, tenantId: string) {
   try {
     // EventLog is intentionally system-scoped; all tenant-owned rule,
     // notification, employee, and room access happens in the scoped tx below.
-    await prisma.eventLog.create({ data: { type, payload } });
+    await systemPrisma.eventLog.create({ data: { type, payload } });
 
     const outbound: OutboundNotification[] = [];
     await withTenantContext(prisma, tenantId, async (tx) => {

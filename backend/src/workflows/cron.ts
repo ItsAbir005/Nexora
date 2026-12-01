@@ -1,5 +1,5 @@
 import cron from 'node-cron';
-import prisma from '../utils/client.js';
+import prisma, { systemPrisma } from '../utils/client.js';
 import { withTenantContext } from '../utils/tenantContext.js';
 import type { Prisma } from '@prisma/client';
 import { emitEvent } from './engine.js';
@@ -36,7 +36,7 @@ async function forEachTenant(
 ) {
   // Tenant is the tenant registry, not tenant-owned application data. This
   // system-level enumeration must remain available to the scheduler.
-  const tenants = await prisma.tenant.findMany({ select: { id: true } });
+  const tenants = await systemPrisma.tenant.findMany({ select: { id: true } });
   for (const tenant of tenants) {
     await processTenantBatch(tenant.id, (tx) => collect(tx, tenant.id));
   }
@@ -148,7 +148,7 @@ export const startCronJobs = () => {
   cron.schedule("17 3 * * *", async () => {
     try {
       const cutoff = new Date(Date.now() - EVENT_LOG_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-      const result = await prisma.eventLog.deleteMany({
+      const result = await systemPrisma.eventLog.deleteMany({
         where: { createdAt: { lt: cutoff } },
       });
       console.log(`🧹 Purged ${result.count} EventLog records older than ${EVENT_LOG_RETENTION_DAYS} days`);
