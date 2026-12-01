@@ -3,6 +3,7 @@ import { PrismaNeon } from '@prisma/adapter-neon';
 import { neonConfig } from '@neondatabase/serverless';
 import ws from 'ws';
 import config from '../config/config.js';
+import { shouldUseSeparateSystemDatabase } from './systemDatabaseConfig.js';
 
 declare global {
     var prisma: PrismaClient | undefined;
@@ -11,13 +12,11 @@ declare global {
 
 neonConfig.webSocketConstructor = ws;
 
-if (!config.db.url) {
-    throw new Error('DATABASE_URL is required to initialize Prisma');
-}
-
-if (config.rls.enforced && (!config.db.systemUrl || config.db.systemUrl === config.db.url)) {
-    throw new Error('RLS_ENFORCED requires a distinct SYSTEM_DATABASE_URL for privileged system operations');
-}
+const useSeparateSystemDatabase = shouldUseSeparateSystemDatabase(
+    config.db.url,
+    config.db.systemUrl,
+    config.rls.enforced,
+);
 
 const createClient = (connectionString: string) => new PrismaClient({
     adapter: new PrismaNeon({ connectionString }),
@@ -36,11 +35,11 @@ if (config.env !== 'production') {
 // resolution, and EventLog maintenance need narrowly granted system access.
 // Before RLS is enabled, local development may reuse the app client. Enforced
 // RLS requires an explicitly configured, separate system connection.
-const systemPrisma = config.db.systemUrl && config.db.systemUrl !== config.db.url
-    ? (global.systemPrisma || createClient(config.db.systemUrl))
+const systemPrisma = useSeparateSystemDatabase
+    ? (global.systemPrisma || createClient(config.db.systemUrl!))
     : prisma;
 
-if (config.env !== 'production' && config.db.systemUrl) {
+if (config.env !== 'production' && useSeparateSystemDatabase) {
     global.systemPrisma = systemPrisma;
 }
 
