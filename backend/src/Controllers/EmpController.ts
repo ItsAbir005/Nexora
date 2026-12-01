@@ -197,6 +197,9 @@ export const updateEmpTaskStatus = asyncHandler(async (req, res, next) => {
     const taskId = req.params.taskId as string;
     const { status } = req.body;
 
+    if (!tenantId || !employeeId) {
+        return res.status(401).json({ message: "Unauthorized" });
+    }
     if (!status) {
         return res.status(400).json({ message: "Status is required" });
     }
@@ -228,6 +231,7 @@ export const updateEmpTaskStatus = asyncHandler(async (req, res, next) => {
     await withTenantContext(prisma, tenantId, (tx) => tx.notification.create({
         data: {
             userId: updatedTask.creatorId,
+            tenantId,
             title: "Task Status Updated",
             message: `${assignee?.firstName} ${assignee?.lastName || ''} updated the status of task: ${updatedTask.title} to ${status}`,
             type: "TASK"
