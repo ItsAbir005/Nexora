@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import { asyncHandler } from "../utils/AsyncHandler.js";
-import prisma from "../utils/client.js";
+import prisma, { systemPrisma } from "../utils/client.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import crypto from "crypto";
@@ -12,14 +12,14 @@ import { withTenantContext } from "../utils/tenantContext.js";
 export const register = asyncHandler(async (req: Request, res: Response) => {
   const { name, email, password, domain } = req.body;
 
-  const existing = await prisma.tenant.findUnique({ where: { email } });
+  const existing = await systemPrisma.tenant.findUnique({ where: { email } });
   if (existing) {
     return res.status(400).json({ message: "Tenant with this email already exists" });
   }
 
   const hashedPassword = await bcrypt.hash(password, 10);
 
-  const newTenant = await prisma.tenant.create({
+  const newTenant = await systemPrisma.tenant.create({
     data: { name, email, password: hashedPassword, domain, subscriptionStatus: 'INACTIVE' },
   });
 
@@ -61,7 +61,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 export const login = asyncHandler(async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
-  const tenant = await prisma.tenant.findUnique({ where: { email } });
+  const tenant = await systemPrisma.tenant.findUnique({ where: { email } });
   if (!tenant) {
     return res.status(401).json({ success: false, message: "Invalid credentials" });
   }
@@ -116,7 +116,7 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
 export const employeeLogin = asyncHandler(async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
-  const employee = await prisma.employee.findUnique({ where: { email } });
+  const employee = await systemPrisma.employee.findUnique({ where: { email } });
   if (!employee) {
     return res.status(401).json({ success: false, message: "Invalid credentials" });
   }
@@ -367,7 +367,7 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
 export const setEmployeePassword = asyncHandler(async (req: Request, res: Response) => {
   const { token, password } = req.body;
 
-  const employee = await prisma.employee.findFirst({
+  const employee = await systemPrisma.employee.findFirst({
     where: {
       AND: [
         { setupToken: token },
