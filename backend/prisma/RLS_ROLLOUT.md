@@ -42,13 +42,16 @@ fail. Before enabling policies:
    employee token lookup, socket room authorization, employee leave/task/dashboard
    endpoints, HR leave/dashboard endpoints, manager project/leave/task endpoints,
    authenticated AuthController profile/invite/bulk-import paths, post-lookup
-   password updates, and audit-log writes. Public tenant registration, tenant login,
-   employee login, and invite-token password setup still require a deliberately
-   privileged authentication path: registration and login must locate/create an
-   identity before a tenant context is available, while password setup must locate
-   the employee by a one-time token first. Do not enable RLS on those lookup paths
-   until a narrowly scoped system-auth role or reviewed security-definer functions
-   are in place.
+   password updates, authenticated Stripe checkout, Stripe subscription mutations
+   after tenant resolution, and audit-log writes. Public tenant registration,
+   tenant login, employee login, and invite-token password setup still require a
+   deliberately privileged authentication path: registration and login must
+   locate/create an identity before a tenant context is available, while password
+   setup must locate the employee by a one-time token first. Stripe subscription
+   deletion also resolves a tenant from the Stripe subscription ID through a
+   system webhook lookup before applying the update in tenant context. Do not
+   enable RLS on those lookup paths until a narrowly scoped system-auth role or
+   reviewed security-definer functions are in place.
 2. The scheduled task/leave/project scans and workflow rule actions now use
    `withTenantContext` per tenant. The scheduler still enumerates the `Tenant`
    registry globally, so that operation needs an explicitly privileged,
