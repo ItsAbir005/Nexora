@@ -3,8 +3,9 @@ import test from "node:test";
 import prisma, { systemPrisma } from "../src/utils/client.js";
 import config from "../src/config/config.js";
 
-test("system Prisma uses a distinct client when SYSTEM_DATABASE_URL is configured", () => {
-  if (config.db.systemUrl) {
+test("system Prisma is distinct only when a separate URL is configured", () => {
+  const hasSeparateUrl = Boolean(config.db.systemUrl && config.db.systemUrl !== config.db.url);
+  if (hasSeparateUrl) {
     assert.notEqual(systemPrisma, prisma);
   } else {
     assert.equal(systemPrisma, prisma);
