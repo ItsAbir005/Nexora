@@ -40,9 +40,9 @@ fail. Before enabling policies:
 1. Tenant context is now applied to employee/project list services, admin CRUD and
    dashboard endpoints, notification endpoints, task comment/mention operations,
    employee token lookup, socket room authorization, employee leave/task/dashboard
-   endpoints, HR leave/dashboard endpoints, and audit-log writes. The manager
-   controller and tenant-specific AuthController profile/invite/bulk-import paths
-   still need migration. Public tenant/employee login and tenant registration need
+   endpoints, HR leave/dashboard endpoints, manager project/leave/task endpoints,
+   and audit-log writes. Tenant-specific AuthController profile/invite/bulk-import
+   paths still need migration. Public tenant/employee login and tenant registration need
    a deliberately privileged authentication path because the tenant ID is not
    available before the identity lookup; do not enable RLS on those lookup paths
    until that design is reviewed.
