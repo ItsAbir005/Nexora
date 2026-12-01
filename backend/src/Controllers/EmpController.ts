@@ -2,6 +2,7 @@ import { asyncHandler } from "../utils/AsyncHandler.js";
 import prisma from "../utils/client.js";
 import { writeAuditLog } from "../utils/auditLog.js";
 import { getPagination, paginationMeta } from "../utils/pagination.js";
+import { withTenantContext } from "../utils/tenantContext.js";
 
 export const getEmpProjects = asyncHandler(async (req, res, next) => {
     const { tenantId, employeeId } = req;
@@ -10,7 +11,7 @@ export const getEmpProjects = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const projects = await prisma.employee.findFirst({
+    const projects = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({
         where: { id: employeeId, tenantId },
         select: {
             projects: {
@@ -41,7 +42,7 @@ export const getEmpProjects = asyncHandler(async (req, res, next) => {
                 }
             }
         }
-    });
+    }));
 
     res.status(200).json({ projects: projects?.projects || [] });
 });
@@ -55,15 +56,15 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const employee = await prisma.employee.findFirst({
+    const employee = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({
         where: { id: employeeId, tenantId, status: "ACTIVE" },
         select: { id: true, departmentId: true },
-    });
+    }));
     if (!employee) return res.status(404).json({ message: "Active employee not found" });
 
     const leaveStart = new Date(startDate);
     const leaveEnd = new Date(endDate);
-    const overlap = await prisma.leave.findFirst({
+    const overlap = await withTenantContext(prisma, tenantId, (tx) => tx.leave.findFirst({
         where: {
             tenantId,
             employeeId,
@@ -72,13 +73,13 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
             endDate: { gte: leaveStart },
         },
         select: { id: true },
-    });
+    }));
     if (overlap) {
         return res.status(409).json({ message: "This leave request overlaps an existing pending or approved leave" });
     }
 
     const departmentManager = employee?.departmentId
-        ? await prisma.employee.findFirst({
+        ? await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({
             where: {
                 tenantId,
                 departmentId: employee.departmentId,
@@ -86,20 +87,20 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
                 status: "ACTIVE",
             },
             select: { id: true },
-        })
+        }))
         : null;
 
-    const project = departmentManager ? null : await prisma.project.findFirst({
+    const project = departmentManager ? null : await withTenantContext(prisma, tenantId, (tx) => tx.project.findFirst({
         where: { tenantId, members: { some: { id: employeeId } } },
         select: { managerId: true },
-    });
+    }));
 
     const resolvedManagerId = departmentManager?.id || project?.managerId || null;
     if (!resolvedManagerId) {
         return res.status(409).json({ message: "No active manager is assigned to review your leave request" });
     }
 
-    const newLeave = await prisma.leave.create({
+    const newLeave = await withTenantContext(prisma, tenantId, (tx) => tx.leave.create({
         data: {
             tenantId,
             employeeId,
@@ -110,7 +111,7 @@ export const applyLeave = asyncHandler(async (req, res, next) => {
             reason,
             appliedAt: new Date()
         }
-    });
+    }));
     await writeAuditLog(req, { action: "LEAVE_APPLIED", entityType: "Leave", entityId: newLeave.id, metadata: { type, startDate: leaveStart.toISOString(), endDate: leaveEnd.toISOString() } });
     res.status(201).json({ message: "Leave applied successfully", leave: newLeave });
 });
@@ -126,21 +127,23 @@ export const getLeaves = asyncHandler(async (req, res, next) => {
 
     const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
     const where = { tenantId, employeeId };
-    const [leaves, total] = await prisma.$transaction([
-        prisma.leave.findMany({
-            where,
-            skip,
-            take: limit,
-            orderBy: [{ appliedAt: "desc" }, { id: "asc" }],
-            select: {
-                id: true, type: true, startDate: true, endDate: true, reason: true,
-                appliedAt: true, managerStatus: true, hrStatus: true, status: true,
-                hr: { select: { firstName: true, lastName: true } },
-                manager: { select: { firstName: true, lastName: true } },
-            },
-        }),
-        prisma.leave.count({ where }),
-    ]);
+    const [leaves, total] = await withTenantContext(prisma, tenantId, (tx) =>
+        Promise.all([
+            tx.leave.findMany({
+                where,
+                skip,
+                take: limit,
+                orderBy: [{ appliedAt: "desc" }, { id: "asc" }],
+                select: {
+                    id: true, type: true, startDate: true, endDate: true, reason: true,
+                    appliedAt: true, managerStatus: true, hrStatus: true, status: true,
+                    hr: { select: { firstName: true, lastName: true } },
+                    manager: { select: { firstName: true, lastName: true } },
+                },
+            }),
+            tx.leave.count({ where }),
+        ]),
+    );
 
     return res.status(200).json({ leaves, pagination: paginationMeta(page, limit, total) });
 });
@@ -153,7 +156,7 @@ export const getEmpTasks = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const tasks = await (prisma as any).task.findMany({
+    const tasks = await withTenantContext(prisma, tenantId, (tx) => (tx as any).task.findMany({
         where: {
             tenantId,
             assigneeId: employeeId
@@ -182,7 +185,7 @@ export const getEmpTasks = asyncHandler(async (req, res, next) => {
         orderBy: {
             createdAt: 'desc'
         }
-    } as any);
+    } as any));
 
     res.status(200).json({ success: true, tasks });
 });
@@ -198,15 +201,15 @@ export const updateEmpTaskStatus = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "Status is required" });
     }
 
-    const task = await prisma.task.findFirst({
+    const task = await withTenantContext(prisma, tenantId, (tx) => tx.task.findFirst({
         where: { id: taskId, tenantId, assigneeId: employeeId }
-    });
+    }));
 
     if (!task) {
         return res.status(404).json({ message: "Task not found or unauthorized" });
     }
 
-    const updatedTask = await prisma.task.update({
+    const updatedTask = await withTenantContext(prisma, tenantId, (tx) => tx.task.update({
         where: { id: taskId },
         data: { status },
         include: {
@@ -214,22 +217,22 @@ export const updateEmpTaskStatus = asyncHandler(async (req, res, next) => {
                 select: { id: true, firstName: true, lastName: true, email: true }
             }
         }
-    });
+    }));
 
-    const assignee = await prisma.employee.findUnique({
+    const assignee = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findUnique({
         where: { id: employeeId },
         select: { firstName: true, lastName: true }
-    });
+    }));
 
     // Notify the creator (e.g. Manager/Admin) about the status update
-    await prisma.notification.create({
+    await withTenantContext(prisma, tenantId, (tx) => tx.notification.create({
         data: {
             userId: updatedTask.creatorId,
             title: "Task Status Updated",
             message: `${assignee?.firstName} ${assignee?.lastName || ''} updated the status of task: ${updatedTask.title} to ${status}`,
             type: "TASK"
         }
-    });
+    }));
 
     if (req.io) {
         req.io.to(updatedTask.creatorId).emit("task-updated", { task: updatedTask });
@@ -247,38 +250,38 @@ export const getEmpDashboardStats = asyncHandler(async (req, res, next) => {
         return res.status(400).json({ message: "tenantId and employeeId are required" });
     }
 
-    const projectsCount = await prisma.project.count({
+    const projectsCount = await withTenantContext(prisma, tenantId, (tx) => tx.project.count({
         where: {
             tenantId,
             members: { some: { id: employeeId } }
         }
-    });
+    }));
 
-    const totalTasksCount = await prisma.task.count({
+    const totalTasksCount = await withTenantContext(prisma, tenantId, (tx) => tx.task.count({
         where: { tenantId, assigneeId: employeeId }
-    });
+    }));
 
-    const pendingTasksCount = await prisma.task.count({
+    const pendingTasksCount = await withTenantContext(prisma, tenantId, (tx) => tx.task.count({
         where: { tenantId, assigneeId: employeeId, status: "TODO" }
-    });
+    }));
 
-    const inProgressTasksCount = await prisma.task.count({
+    const inProgressTasksCount = await withTenantContext(prisma, tenantId, (tx) => tx.task.count({
         where: { tenantId, assigneeId: employeeId, status: "IN_PROGRESS" }
-    });
+    }));
 
-    const completedTasksCount = await prisma.task.count({
+    const completedTasksCount = await withTenantContext(prisma, tenantId, (tx) => tx.task.count({
         where: { tenantId, assigneeId: employeeId, status: "COMPLETED" }
-    });
+    }));
 
-    const pendingLeavesCount = await prisma.leave.count({
+    const pendingLeavesCount = await withTenantContext(prisma, tenantId, (tx) => tx.leave.count({
         where: { tenantId, employeeId, status: "PENDING" }
-    });
+    }));
 
-    const approvedLeavesCount = await prisma.leave.count({
+    const approvedLeavesCount = await withTenantContext(prisma, tenantId, (tx) => tx.leave.count({
         where: { tenantId, employeeId, status: "APPROVED" }
-    });
+    }));
 
-    const recentTasks = await (prisma as any).task.findMany({
+    const recentTasks = await withTenantContext(prisma, tenantId, (tx) => (tx as any).task.findMany({
         where: { tenantId, assigneeId: employeeId },
         orderBy: { createdAt: 'desc' },
         take: 5,
@@ -287,7 +290,7 @@ export const getEmpDashboardStats = asyncHandler(async (req, res, next) => {
             project: { select: { id: true, name: true } },
             _count: { select: { comments: true } }
         }
-    } as any);
+    } as any));
 
     res.status(200).json({
         stats: {
