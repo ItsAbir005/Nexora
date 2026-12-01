@@ -25,7 +25,7 @@ const createClient = (connectionString: string) => new PrismaClient({
 
 // DATABASE_URL is the ordinary application role. Once RLS is enabled, this
 // role must not own tenant tables and must not have BYPASSRLS.
-const prisma = global.prisma || createClient(config.db.url);
+const prisma = global.prisma || createClient(config.db.url!);
 
 if (config.env !== 'production') {
     global.prisma = prisma;
