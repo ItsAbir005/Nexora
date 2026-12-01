@@ -66,7 +66,7 @@ export const applyLeave = asyncHandler(async (req, res) => {
             select: { id: true, departmentId: true },
         });
         if (!employee) {
-            return { error: { status: 404, message: "Active employee not found" } } as const;
+            return { kind: "error", status: 404, message: "Active employee not found" } as const;
         }
 
         const overlap = await tx.leave.findFirst({
@@ -80,7 +80,7 @@ export const applyLeave = asyncHandler(async (req, res) => {
             select: { id: true },
         });
         if (overlap) {
-            return { error: { status: 409, message: "This leave request overlaps an existing pending or approved leave" } } as const;
+            return { kind: "error", status: 409, message: "This leave request overlaps an existing pending or approved leave" } as const;
         }
 
         const departmentManager = employee.departmentId
@@ -102,7 +102,7 @@ export const applyLeave = asyncHandler(async (req, res) => {
 
         const resolvedManagerId = departmentManager?.id || project?.managerId || null;
         if (!resolvedManagerId) {
-            return { error: { status: 409, message: "No active manager is assigned to review your leave request" } } as const;
+            return { kind: "error", status: 409, message: "No active manager is assigned to review your leave request" } as const;
         }
 
         const leave = await tx.leave.create({
@@ -118,11 +118,11 @@ export const applyLeave = asyncHandler(async (req, res) => {
             }
         });
 
-        return { leave } as const;
+        return { kind: "success", leave } as const;
     });
 
-    if ("error" in result) {
-        return res.status(result.error.status).json({ message: result.error.message });
+    if (result.kind === "error") {
+        return res.status(result.status).json({ message: result.message });
     }
 
     await writeAuditLog(req, {
