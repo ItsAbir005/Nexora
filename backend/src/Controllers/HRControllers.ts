@@ -102,6 +102,7 @@ export const updateLeaveStatus = asyncHandler(async (req, res) => {
 
 export const getHrDashboardStats = asyncHandler(async (req, res, next) => {
   const tenantId = req.tenantId;
+  if (!tenantId) return res.status(401).json({ message: "Unauthorized" });
 
   // Counts
   const employeeCount = await withTenantContext(prisma, tenantId, (tx) => tx.employee.count({ where: { tenantId, status: { not: "TERMINATED" } } }));
