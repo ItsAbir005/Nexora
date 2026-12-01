@@ -12,7 +12,7 @@ import { withTenantContext } from "../utils/tenantContext.js";
 export const register = asyncHandler(async (req: Request, res: Response) => {
   const { name, email, password, domain } = req.body;
 
-  const existing = await systemPrisma.tenant.findUnique({ where: { email } });
+  const existing = await systemPrisma.tenant.findUnique({ where: { email }, select: { id: true } });
   if (existing) {
     return res.status(400).json({ message: "Tenant with this email already exists" });
   }
@@ -21,6 +21,7 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 
   const newTenant = await systemPrisma.tenant.create({
     data: { name, email, password: hashedPassword, domain, subscriptionStatus: 'INACTIVE' },
+    select: { id: true, name: true, email: true, role: true },
   });
 
   // Issue a short-lived JWT so the frontend can call /stripe/create-checkout
@@ -61,7 +62,10 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 export const login = asyncHandler(async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
-  const tenant = await systemPrisma.tenant.findUnique({ where: { email } });
+  const tenant = await systemPrisma.tenant.findUnique({
+    where: { email },
+    select: { id: true, name: true, email: true, password: true, role: true, domain: true, subscriptionStatus: true, profilePic: true },
+  });
   if (!tenant) {
     return res.status(401).json({ success: false, message: "Invalid credentials" });
   }
@@ -116,7 +120,16 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
 export const employeeLogin = asyncHandler(async (req: Request, res: Response) => {
   const { email, password } = req.body;
 
-  const employee = await systemPrisma.employee.findUnique({ where: { email } });
+  const employee = await systemPrisma.employee.findUnique({
+    where: { email },
+    select: {
+      id: true, email: true, profilePic: true, password: true, role: true,
+      firstName: true, lastName: true, phone: true, dateOfBirth: true, gender: true,
+      position: true, salary: true, dateOfJoining: true, employmentType: true,
+      status: true, departmentId: true, tenantId: true,
+      setupToken: true, setupTokenExpiry: true,
+    },
+  });
   if (!employee) {
     return res.status(401).json({ success: false, message: "Invalid credentials" });
   }
@@ -374,6 +387,7 @@ export const setEmployeePassword = asyncHandler(async (req: Request, res: Respon
         { setupTokenExpiry: { gt: new Date() } },
       ],
     },
+    select: { id: true, tenantId: true },
   });
 
   if (!employee) {
