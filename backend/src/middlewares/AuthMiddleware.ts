@@ -51,10 +51,12 @@ export const AuthenticateMiddleware = async (req: Request, res: Response, next: 
       }
       (req as any).employeeId = employee.id;
     } else {
-      const tenant = await prisma.tenant.findUnique({
-        where: { id: decoded.tenantId },
-        select: { id: true, role: true },
-      });
+      const tenant = await withTenantContext(prisma, decoded.tenantId!, (tx) =>
+        tx.tenant.findUnique({
+          where: { id: decoded.tenantId },
+          select: { id: true, role: true },
+        }),
+      );
       if (!tenant || tenant.role !== decoded.role || decoded.role !== "ADMIN") {
         return res.status(401).json({ message: "Unauthorized" });
       }
