@@ -7,6 +7,7 @@ import crypto from "crypto";
 import { sendEmail } from "../Services/MailServices.js";
 import config from "../config/config.js";
 import { createStripeCustomer, createCheckoutSession } from "../Services/StripeService.js";
+import { withTenantContext } from "../utils/tenantContext.js";
 
 export const register = asyncHandler(async (req: Request, res: Response) => {
   const { name, email, password, domain } = req.body;
@@ -162,10 +163,10 @@ export const inviteHRManager = asyncHandler(async (req: Request, res: Response) 
     return res.status(400).json({ message: "Role must be HR, MANAGER, or EMPLOYEE" });
   }
 
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  const tenant = await withTenantContext(prisma, tenantId, (tx) => tx.tenant.findUnique({ where: { id: tenantId } }));
   if (!tenant) return res.status(404).json({ message: "Tenant not found" });
 
-  const existing = await prisma.employee.findFirst({ where: { email, tenantId } });
+  const existing = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({ where: { email, tenantId } }));
   if (existing && existing.status !== "TERMINATED" && existing.password) {
     return res.status(400).json({ message: "Employee with this email already exists" });
   }
@@ -181,13 +182,15 @@ export const inviteHRManager = asyncHandler(async (req: Request, res: Response) 
   };
 
   if (departmentId) {
-    const dept = await prisma.department.findFirst({ where: { id: departmentId, tenantId } });
+    const dept = await withTenantContext(prisma, tenantId, (tx) => tx.department.findFirst({ where: { id: departmentId, tenantId } }));
     if (dept) empData.departmentId = dept.id;
   }
 
-  const newEmployee = existing
-    ? await prisma.employee.update({ where: { id: existing.id }, data: { ...empData, status: "ACTIVE" } })
-    : await prisma.employee.create({ data: empData });
+  const newEmployee = await withTenantContext(prisma, tenantId, (tx) =>
+    existing
+      ? tx.employee.update({ where: { id: existing.id }, data: { ...empData, status: "ACTIVE" } })
+      : tx.employee.create({ data: empData })
+  );
 
   const link = `${config.frontendUrl}/set-password?token=${newEmployee.setupToken}`;
   const roleLabel = role === 'HR' ? 'HR Manager' : 'Manager';
@@ -223,10 +226,10 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
   const tenantId = (req as any).tenantId;
   const hrId = (req as any).employeeId;
 
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  const tenant = await withTenantContext(prisma, tenantId, (tx) => tx.tenant.findUnique({ where: { id: tenantId } }));
   if (!tenant) return res.status(404).json({ message: "Tenant not found" });
 
-  const hrManager = await prisma.employee.findUnique({ where: { id: hrId } });
+  const hrManager = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({ where: { id: hrId, tenantId } }));
   if (!hrManager) return res.status(404).json({ message: "HR Manager not found" });
 
   const existing = await prisma.employee.findFirst({ where: { email, tenantId } });
@@ -236,7 +239,7 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
 
   let deptRecord = null;
   if (departmentId) {
-    deptRecord = await prisma.department.findFirst({ where: { id: departmentId, tenantId } });
+    deptRecord = await withTenantContext(prisma, tenantId, (tx) => tx.department.findFirst({ where: { id: departmentId, tenantId } }));
     if (!deptRecord) return res.status(404).json({ message: "Department not found" });
   }
 
@@ -260,9 +263,11 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
     status: "ACTIVE" as const,
   };
 
-  const newEmployee = existing
-    ? await prisma.employee.update({ where: { id: existing.id }, data: employeeData, include: { department: true } })
-    : await prisma.employee.create({ data: employeeData, include: { department: true } });
+  const newEmployee = await withTenantContext(prisma, tenantId, (tx) =>
+    existing
+      ? tx.employee.update({ where: { id: existing.id }, data: employeeData, include: { department: true } })
+      : tx.employee.create({ data: employeeData, include: { department: true } })
+  );
 
   const link = `${config.frontendUrl}/set-password?token=${token}`;
 
@@ -304,7 +309,7 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
     return res.status(400).json({ message: "Employee with this email already exists" });
   }
 
-  const departmentRecord = await prisma.department.findFirst({ where: { id: departmentId, tenantId } });
+  const departmentRecord = await withTenantContext(prisma, tenantId, (tx) => tx.department.findFirst({ where: { id: departmentId, tenantId } }));
   if (!departmentRecord) return res.status(404).json({ message: "Department not found or does not belong to your company" });
 
   const numericSalary = salary === undefined || salary === "" ? null : Number(salary);
@@ -326,9 +331,11 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
     status: "ACTIVE" as const,
   };
 
-  const newEmployee = existingEmployee
-    ? await prisma.employee.update({ where: { id: existingEmployee.id }, data: employeeData, include: { department: true } })
-    : await prisma.employee.create({ data: employeeData, include: { department: true } });
+  const newEmployee = await withTenantContext(prisma, tenantId, (tx) =>
+    existingEmployee
+      ? tx.employee.update({ where: { id: existingEmployee.id }, data: employeeData, include: { department: true } })
+      : tx.employee.create({ data: employeeData, include: { department: true } })
+  );
 
   const link = `${config.frontendUrl}/set-password?token=${token}`;
 
@@ -392,22 +399,22 @@ export const getMe = asyncHandler(async (req: Request, res: Response) => {
   let user = null;
 
   if (tenantId && !employeeId) {
-    user = await prisma.tenant.findUnique({
+    user = await withTenantContext(prisma, tenantId, (tx) => tx.tenant.findUnique({
       where: { id: tenantId },
       select: { id: true, name: true, email: true, role: true, domain: true, subscriptionStatus: true, profilePic: true },
-    });
+    }));
   }
 
   if (employeeId) {
-    user = await prisma.employee.findUnique({
-      where: { id: employeeId },
+    user = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({
+      where: { id: employeeId, tenantId },
       select: {
         id: true, firstName: true, lastName: true, email: true, role: true, tenantId: true, profilePic: true,
         phone: true, dateOfBirth: true, gender: true, position: true, salary: true,
         dateOfJoining: true, employmentType: true, status: true, departmentId: true,
         department: { select: { id: true, name: true } },
       },
-    });
+    }));
   }
 
   if (!user) return res.status(404).json({ message: "User not found" });
@@ -428,13 +435,13 @@ export const updateMe = asyncHandler(async (req: Request, res: Response) => {
   let updatedUser = null;
 
   if (tenantId && !employeeId) {
-    updatedUser = await prisma.tenant.update({
+    updatedUser = await withTenantContext(prisma, tenantId, (tx) => tx.tenant.update({
       where: { id: tenantId },
       data: { name, email },
       select: { id: true, name: true, email: true, role: true, domain: true, profilePic: true },
-    });
+    }));
   } else if (employeeId) {
-    updatedUser = await prisma.employee.update({
+    updatedUser = await withTenantContext(prisma, tenantId, (tx) => tx.employee.update({
       where: { id: employeeId },
       data: { firstName, lastName, email, phone, gender, dateOfBirth: dateOfBirth ? new Date(dateOfBirth) : undefined, position },
       select: {
@@ -443,7 +450,7 @@ export const updateMe = asyncHandler(async (req: Request, res: Response) => {
         dateOfJoining: true, employmentType: true, status: true, departmentId: true,
         department: { select: { id: true, name: true } },
       },
-    });
+    }));
   }
 
   const responseUser = employeeId && updatedUser && "salary" in updatedUser
@@ -459,9 +466,9 @@ export const changePassword = asyncHandler(async (req: Request, res: Response) =
   let user: any = null;
 
   if (tenantId && !employeeId) {
-    user = await prisma.tenant.findUnique({ where: { id: tenantId } });
+    user = await withTenantContext(prisma, tenantId, (tx) => tx.tenant.findUnique({ where: { id: tenantId } }));
   } else if (employeeId) {
-    user = await prisma.employee.findUnique({ where: { id: employeeId } });
+    user = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({ where: { id: employeeId, tenantId } }));
   }
 
   if (!user || !(await bcrypt.compare(currentPassword, user.password))) {
@@ -471,9 +478,9 @@ export const changePassword = asyncHandler(async (req: Request, res: Response) =
   const hashedNewPassword = await bcrypt.hash(newPassword, 10);
 
   if (tenantId && !employeeId) {
-    await prisma.tenant.update({ where: { id: tenantId }, data: { password: hashedNewPassword } });
+    await withTenantContext(prisma, tenantId, (tx) => tx.tenant.update({ where: { id: tenantId }, data: { password: hashedNewPassword } }));
   } else if (employeeId) {
-    await prisma.employee.update({ where: { id: employeeId }, data: { password: hashedNewPassword } });
+    await withTenantContext(prisma, tenantId, (tx) => tx.employee.update({ where: { id: employeeId }, data: { password: hashedNewPassword } }));
   }
 
   res.json({ success: true, message: "Password updated successfully" });
@@ -518,7 +525,7 @@ export const registerEmployeesBulk = asyncHandler(async (req: Request, res: Resp
     dateOfJoining: new Date(emp.dateOfJoining),
   }));
 
-  const result = await prisma.employee.createMany({ data: newEmployeeData, skipDuplicates: true });
+  const result = await withTenantContext(prisma, tenantId, (tx) => tx.employee.createMany({ data: newEmployeeData, skipDuplicates: true }));
 
   return res.status(201).json({ success: true, message: "Employees added successfully", insertedCount: result.count });
 });
@@ -536,13 +543,13 @@ export const uploadProfilePic = asyncHandler(async (req: Request, res: Response)
   let updatedUser = null;
 
   if (tenantId && !employeeId) {
-    updatedUser = await prisma.tenant.update({
+    updatedUser = await withTenantContext(prisma, tenantId, (tx) => tx.tenant.update({
       where: { id: tenantId },
       data: { profilePic: fileUrl },
       select: { id: true, name: true, email: true, role: true, domain: true, profilePic: true },
-    });
+    }));
   } else if (employeeId) {
-    updatedUser = await prisma.employee.update({
+    updatedUser = await withTenantContext(prisma, tenantId, (tx) => tx.employee.update({
       where: { id: employeeId },
       data: { profilePic: fileUrl },
       select: {
@@ -551,7 +558,7 @@ export const uploadProfilePic = asyncHandler(async (req: Request, res: Response)
         dateOfJoining: true, employmentType: true, status: true, departmentId: true,
         department: { select: { id: true, name: true } },
       },
-    });
+    }));
   }
 
   res.json({ success: true, message: "Profile picture updated successfully", user: updatedUser });
