@@ -39,8 +39,13 @@ fail. Before enabling policies:
 
 1. Tenant context is now applied to employee/project list services, admin CRUD and
    dashboard endpoints, notification endpoints, task comment/mention operations,
-   employee token lookup, and socket room authorization. Continue migrating the
-   remaining manager/HR/employee controller and request middleware paths.
+   employee token lookup, socket room authorization, employee leave/task/dashboard
+   endpoints, HR leave/dashboard endpoints, and audit-log writes. The manager
+   controller and tenant-specific AuthController profile/invite/bulk-import paths
+   still need migration. Public tenant/employee login and tenant registration need
+   a deliberately privileged authentication path because the tenant ID is not
+   available before the identity lookup; do not enable RLS on those lookup paths
+   until that design is reviewed.
 2. The scheduled task/leave/project scans and workflow rule actions now use
    `withTenantContext` per tenant. The scheduler still enumerates the `Tenant`
    registry globally, so that operation needs an explicitly privileged,
@@ -48,7 +53,8 @@ fail. Before enabling policies:
 3. `EventLog` remains system-scoped: workflow event writes and retention cleanup
    run outside tenant context. Keep it inaccessible to ordinary tenant queries.
 4. Run cross-tenant allow/deny tests against PostgreSQL using the same
-   non-owner role used by the application, including scheduler, socket, admin, comment, notification, and list paths.
+   non-owner role used by the application, including scheduler, socket, admin,
+   employee, HR, manager, comment, notification, audit-log, and list paths.
 5. Verify the runtime database role does not have BYPASSRLS and is not a
    superuser. Table owners normally bypass RLS unless FORCE ROW LEVEL SECURITY
    is enabled.
