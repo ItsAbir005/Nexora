@@ -1,6 +1,6 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/AsyncHandler.js';
-import prisma from '../utils/client.js';
+import prisma, { systemPrisma } from '../utils/client.js';
 import { withTenantContext } from '../utils/tenantContext.js';
 import {
   getStripe,
@@ -81,7 +81,7 @@ export const stripeWebhookHandler = asyncHandler(async (req: Request, res: Respo
     // Stripe identifies this event by subscription ID, not tenant ID. Resolve
     // the tenant through the system webhook lookup, then perform the mutation
     // with that tenant's transaction-local context.
-    const tenants = await prisma.tenant.findMany({
+    const tenants = await systemPrisma.tenant.findMany({
       where: { stripeSubscriptionId: subscription.id },
       select: { id: true },
     });
