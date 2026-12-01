@@ -232,7 +232,7 @@ export const HRInviteEmployee = asyncHandler(async (req: Request, res: Response)
   const hrManager = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({ where: { id: hrId, tenantId } }));
   if (!hrManager) return res.status(404).json({ message: "HR Manager not found" });
 
-  const existing = await prisma.employee.findFirst({ where: { email, tenantId } });
+  const existing = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({ where: { email, tenantId } }));
   if (existing && existing.status !== "TERMINATED" && existing.password) {
     return res.status(400).json({ message: "Employee with this email already exists" });
   }
@@ -301,10 +301,10 @@ export const addEmployee = asyncHandler(async (req: Request, res: Response) => {
   const { firstName, lastName, email, role, salary, departmentId } = req.body;
   const tenantId = (req as any).tenantId;
 
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  const tenant = await withTenantContext(prisma, tenantId, (tx) => tx.tenant.findUnique({ where: { id: tenantId } }));
   if (!tenant) return res.status(404).json({ message: "Tenant not found" });
 
-  const existingEmployee = await prisma.employee.findFirst({ where: { email, tenantId } });
+  const existingEmployee = await withTenantContext(prisma, tenantId, (tx) => tx.employee.findFirst({ where: { email, tenantId } }));
   if (existingEmployee && existingEmployee.status !== "TERMINATED" && existingEmployee.password) {
     return res.status(400).json({ message: "Employee with this email already exists" });
   }
