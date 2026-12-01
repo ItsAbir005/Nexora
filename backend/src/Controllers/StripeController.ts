@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { asyncHandler } from '../utils/AsyncHandler.js';
 import prisma from '../utils/client.js';
+import { withTenantContext } from '../utils/tenantContext.js';
 import {
   getStripe,
   createStripeCustomer,
@@ -13,8 +14,11 @@ import Stripe from 'stripe';
 // Admin triggers this after register to get the Stripe payment URL
 export const createCheckout = asyncHandler(async (req: Request, res: Response) => {
   const tenantId = (req as any).tenantId;
+  if (!tenantId) return res.status(401).json({ message: 'Unauthorized' });
 
-  const tenant = await prisma.tenant.findUnique({ where: { id: tenantId } });
+  const tenant = await withTenantContext(prisma, tenantId, (tx) =>
+    tx.tenant.findUnique({ where: { id: tenantId } })
+  );
   if (!tenant) {
     return res.status(404).json({ message: 'Tenant not found' });
   }
@@ -28,10 +32,12 @@ export const createCheckout = asyncHandler(async (req: Request, res: Response) =
   if (!customerId) {
     const customer = await createStripeCustomer(tenant.name, tenant.email);
     customerId = customer.id;
-    await prisma.tenant.update({
-      where: { id: tenantId },
-      data: { stripeCustomerId: customerId },
-    });
+    await withTenantContext(prisma, tenantId, (tx) =>
+      tx.tenant.update({
+        where: { id: tenantId },
+        data: { stripeCustomerId: customerId },
+      })
+    );
   }
 
   const session = await createCheckoutSession(customerId, tenantId, tenant.name);
@@ -56,13 +62,15 @@ export const stripeWebhookHandler = asyncHandler(async (req: Request, res: Respo
     const session = event.data.object as Stripe.Checkout.Session;
     const tenantId = session.metadata?.tenantId;
     if (tenantId) {
-      await prisma.tenant.update({
-        where: { id: tenantId },
-        data: {
-          subscriptionStatus: 'ACTIVE',
-          stripeSubscriptionId: session.subscription as string,
-        },
-      });
+      await withTenantContext(prisma, tenantId, (tx) =>
+        tx.tenant.update({
+          where: { id: tenantId },
+          data: {
+            subscriptionStatus: 'ACTIVE',
+            stripeSubscriptionId: session.subscription as string,
+          },
+        })
+      );
       console.log(`✅ Tenant ${tenantId} subscription activated`);
     }
   }
@@ -70,11 +78,22 @@ export const stripeWebhookHandler = asyncHandler(async (req: Request, res: Respo
   // ── Subscription cancelled / expired ─────────────────────────────────────
   if (event.type === 'customer.subscription.deleted') {
     const subscription = event.data.object as Stripe.Subscription;
-    await prisma.tenant.updateMany({
+    // Stripe identifies this event by subscription ID, not tenant ID. Resolve
+    // the tenant through the system webhook lookup, then perform the mutation
+    // with that tenant's transaction-local context.
+    const tenants = await prisma.tenant.findMany({
       where: { stripeSubscriptionId: subscription.id },
-      data: { subscriptionStatus: 'CANCELLED' },
+      select: { id: true },
     });
-    console.log(`⚠️ Subscription ${subscription.id} cancelled`);
+    for (const tenant of tenants) {
+      await withTenantContext(prisma, tenant.id, (tx) =>
+        tx.tenant.update({
+          where: { id: tenant.id },
+          data: { subscriptionStatus: 'CANCELLED' },
+        })
+      );
+      console.log(`⚠️ Subscription ${subscription.id} cancelled for tenant ${tenant.id}`);
+    }
   }
 
   res.json({ received: true });
@@ -102,14 +121,16 @@ export const verifySession = asyncHandler(async (req: Request, res: Response) =>
     return res.status(400).json({ message: 'Invalid session: no tenant ID found' });
   }
 
-  // Activate tenant subscription
-  await prisma.tenant.update({
-    where: { id: tenantId },
-    data: {
-      subscriptionStatus: 'ACTIVE',
-      stripeSubscriptionId: session.subscription as string,
-    },
-  });
+  // Activate tenant subscription after Stripe has verified the session.
+  await withTenantContext(prisma, tenantId, (tx) =>
+    tx.tenant.update({
+      where: { id: tenantId },
+      data: {
+        subscriptionStatus: 'ACTIVE',
+        stripeSubscriptionId: session.subscription as string,
+      },
+    })
+  );
 
   console.log(`✅ Tenant ${tenantId} activated via session verify`);
   res.json({ success: true, message: 'Subscription activated successfully' });
