@@ -3,6 +3,7 @@ import prisma from "../utils/client.js";
 import { writeAuditLog } from "../utils/auditLog.js";
 import { getPagination, paginationMeta } from "../utils/pagination.js";
 import { claimHrLeaveDecision } from "../Services/LeaveApprovalService.js";
+import { withTenantContext } from "../utils/tenantContext.js";
 
 //-----------------------------------------------------get Leave Requeste-----------------------------------------------------//
 
@@ -13,22 +14,24 @@ export const getHRLeaves = asyncHandler(async (req, res) => {
     const { page, limit, skip } = getPagination(req.query as Record<string, unknown>);
     const where = { tenantId };
 
-    const [leave, total] = await prisma.$transaction([
-        prisma.leave.findMany({
-            where, skip, take: limit,
-            orderBy: [{ appliedAt: "desc" }, { id: "asc" }],
-            include: {
-                employee: {
-                    select: {
-                        firstName: true, lastName: true, email: true, role: true,
-                        department: { select: { name: true } },
+    const [leave, total] = await withTenantContext(prisma, tenantId, (tx) =>
+        Promise.all([
+            tx.leave.findMany({
+                where, skip, take: limit,
+                orderBy: [{ appliedAt: "desc" }, { id: "asc" }],
+                include: {
+                    employee: {
+                        select: {
+                            firstName: true, lastName: true, email: true, role: true,
+                            department: { select: { name: true } },
+                        },
                     },
+                    manager: { select: { firstName: true, lastName: true } },
                 },
-                manager: { select: { firstName: true, lastName: true } },
-            },
-        }),
-        prisma.leave.count({ where }),
-    ]);
+            }),
+            tx.leave.count({ where }),
+        ]),
+    );
 
     res.status(200).json({
         success: true,
@@ -48,32 +51,32 @@ export const updateLeaveStatus = asyncHandler(async (req, res) => {
     return res.status(400).json({ message: "leaveId and hrStatus required" });
   }
 
-  const existingLeave = await prisma.leave.findFirst({
+  const existingLeave = await withTenantContext(prisma, tenantId, (tx) => tx.leave.findFirst({
     where: { id: leaveId, tenantId, status: "PENDING", managerStatus: "APPROVED" },
     select: { id: true, employeeId: true },
-  });
+  }));
   if (!existingLeave) {
     return res.status(409).json({ message: "Leave must be approved by its manager before HR can finalize it" });
   }
 
   const globalStatus = hrStatus === "APPROVED" ? "APPROVED" : "REJECTED";
-  const claim = await claimHrLeaveDecision(prisma.leave, {
+  const claim = await withTenantContext(prisma, tenantId, (tx) => claimHrLeaveDecision(tx.leave, {
     leaveId,
     tenantId,
     employeeId,
     decision: hrStatus,
-  });
+  }));
   if (claim.count !== 1) {
     return res.status(409).json({ message: "Leave was already processed. Refresh and try again." });
   }
 
-  const leave = await prisma.leave.findFirst({
+  const leave = await withTenantContext(prisma, tenantId, (tx) => tx.leave.findFirst({
     where: { id: leaveId, tenantId },
     include: { employee: true },
-  });
+  }));
   if (!leave) return res.status(404).json({ message: "Leave not found" });
 
-  const notification = await prisma.notification.create({
+  const notification = await withTenantContext(prisma, tenantId, (tx) => tx.notification.create({
     data: {
       userId: leave.employeeId,
       tenantId,
@@ -81,7 +84,7 @@ export const updateLeaveStatus = asyncHandler(async (req, res) => {
       message: `Your leave has been ${globalStatus === "APPROVED" ? "fully APPROVED by HR." : "REJECTED by HR."}`,
       type: "LEAVE",
     },
-  });
+  }));
 
   await writeAuditLog(req, {
     action: `LEAVE_HR_${globalStatus}`,
@@ -101,31 +104,31 @@ export const getHrDashboardStats = asyncHandler(async (req, res, next) => {
   const tenantId = req.tenantId;
 
   // Counts
-  const employeeCount = await prisma.employee.count({ where: { tenantId, status: { not: "TERMINATED" } } });
-  const departmentCount = await prisma.department.count({ where: { tenantId } });
-  const pendingLeaveCount = await prisma.leave.count({
+  const employeeCount = await withTenantContext(prisma, tenantId, (tx) => tx.employee.count({ where: { tenantId, status: { not: "TERMINATED" } } }));
+  const departmentCount = await withTenantContext(prisma, tenantId, (tx) => tx.department.count({ where: { tenantId } }));
+  const pendingLeaveCount = await withTenantContext(prisma, tenantId, (tx) => tx.leave.count({
     where: {
       tenantId,
       status: 'PENDING',
       employee: { status: { not: "TERMINATED" } }
     }
-  });
-  const approvedLeaveCount = await prisma.leave.count({
+  }));
+  const approvedLeaveCount = await withTenantContext(prisma, tenantId, (tx) => tx.leave.count({
     where: {
       tenantId,
       status: 'APPROVED',
       employee: { status: { not: "TERMINATED" } }
     }
-  });
+  }));
 
   // Chart Data (Leaves grouped by status)
-  const leavesStatusCounts = await prisma.leave.groupBy({
+  const leavesStatusCounts = await withTenantContext(prisma, tenantId, (tx) => tx.leave.groupBy({
     by: ['status'],
     where: { tenantId },
     _count: {
       status: true
     }
-  });
+  }));
 
   let chartData = [];
   if (leavesStatusCounts.length > 0) {
@@ -142,7 +145,7 @@ export const getHrDashboardStats = asyncHandler(async (req, res, next) => {
   }
 
   // Recent Leave Requests
-  const recentLeaves = await prisma.leave.findMany({
+  const recentLeaves = await withTenantContext(prisma, tenantId, (tx) => tx.leave.findMany({
     where: { tenantId, employee: { status: { not: "TERMINATED" } } },
     take: 5,
     orderBy: { appliedAt: 'desc' },
@@ -156,7 +159,7 @@ export const getHrDashboardStats = asyncHandler(async (req, res, next) => {
         }
       }
     }
-  });
+  }));
 
   const recentActivity = recentLeaves.map(leave => ({
     id: leave.id,
