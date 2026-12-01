@@ -32,10 +32,10 @@ export const register = asyncHandler(async (req: Request, res: Response) => {
 
   // Create Stripe customer immediately
   const stripeCustomer = await createStripeCustomer(name, email);
-  await prisma.tenant.update({
+  await withTenantContext(prisma, newTenant.id, (tx) => tx.tenant.update({
     where: { id: newTenant.id },
     data: { stripeCustomerId: stripeCustomer.id },
-  });
+  }));
 
   // Create checkout session and return the URL
   const session = await createCheckoutSession(stripeCustomer.id, newTenant.id, name);
@@ -382,10 +382,12 @@ export const setEmployeePassword = asyncHandler(async (req: Request, res: Respon
 
   const hashedPassword = await bcrypt.hash(password, 10);
 
-  await prisma.employee.update({
+  // Token lookup is a public authentication path; once the employee's tenant is
+  // known, the password mutation itself runs inside that tenant context.
+  await withTenantContext(prisma, employee.tenantId, (tx) => tx.employee.update({
     where: { id: employee.id },
     data: { password: hashedPassword, setupToken: null, setupTokenExpiry: null },
-  });
+  }));
 
   res.status(200).json({ message: "Password set successfully. You can now log in." });
 });
