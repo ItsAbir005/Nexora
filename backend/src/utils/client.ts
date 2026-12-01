@@ -36,7 +36,7 @@ if (config.env !== 'production') {
 // resolution, and EventLog maintenance need narrowly granted system access.
 // Before RLS is enabled, local development may reuse the app client. Enforced
 // RLS requires an explicitly configured, separate system connection.
-const systemPrisma = config.db.systemUrl
+const systemPrisma = config.db.systemUrl && config.db.systemUrl !== config.db.url
     ? (global.systemPrisma || createClient(config.db.systemUrl))
     : prisma;
 
