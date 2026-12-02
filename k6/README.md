@@ -80,3 +80,22 @@ when starting the backend so requests do not return `429`:
 $env:API_RATE_LIMIT_MAX = '100000'
 npm start
 ```
+
+## Recorded result
+
+One run of the default test (`k6 run .\k6\api-load-test.js`, 100 max VUs: 60 employee, 25 manager, 15 HR;
+2 minutes) against a local development backend on a Windows machine. This is a single run on a development
+setup, not a production benchmark, so use it to compare changes, not to predict production capacity.
+
+| Metric | Result |
+| :--- | :--- |
+| Requests | 23,478 (about 194 req/s) |
+| Failed requests | 0.00% (threshold: under 1%) |
+| Checks passed | 23,475 of 23,475 (100%) |
+| Latency, average / median | 124.8 ms / 71.6 ms |
+| Latency, p90 / p95 / max | 341.9 ms / 487.8 ms / 1.09 s |
+| p95 threshold (under 500 ms) | passed, with little headroom |
+| Complete user journeys | 6,116 (about 50 per second) |
+
+Reading the numbers: p95 = 488 ms means 95% of requests finished faster than that. It passes the 500 ms
+threshold but only just, so the dashboard and task endpoints are the first place to look for speed-ups.
